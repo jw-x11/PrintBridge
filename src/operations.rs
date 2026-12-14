@@ -4,6 +4,7 @@ use crate::ipp::value_tag::NO_VALUE;
 use crate::ipp::{Attribute, Group, Message, Value, group_tag};
 use crate::jobs::{AddError, CancelError, Job, Jobs, State, Ticket};
 use crate::printer::{DOCUMENT_FORMATS, Printer, paper_name};
+use crate::raster;
 
 pub mod operation {
     pub const PRINT_JOB: u16 = 0x0002;
@@ -406,10 +407,14 @@ fn document_type(request: &Message, document: &[u8]) -> Result<&'static str, Fai
         ("image/jpeg", "jpg")
     } else if document.starts_with(b"\x89PNG\r\n\x1a\n") {
         ("image/png", "png")
+    } else if document.starts_with(raster::URF_MAGIC) {
+        ("image/urf", "urf")
+    } else if document.starts_with(raster::PWG_MAGIC) {
+        ("image/pwg-raster", "pwg")
     } else {
         return Err((
             status::DOCUMENT_FORMAT_NOT_SUPPORTED,
-            "document is not a PDF, JPEG or PNG",
+            "unknown kind of document",
         ));
     };
     match operation_values(request, "document-format") {
@@ -639,11 +644,7 @@ pub mod tests {
                 status::DOCUMENT_FORMAT_NOT_SUPPORTED,
             ),
             ("image/jpeg", b"%PDF-1.7", status::DOCUMENT_FORMAT_ERROR),
-            (
-                "image/urf",
-                b"UNIRAST",
-                status::DOCUMENT_FORMAT_NOT_SUPPORTED,
-            ),
+            ("image/tiff", b"II*", status::DOCUMENT_FORMAT_NOT_SUPPORTED),
         ];
         for (format, document, expected) in cases {
             let (response, files) = print(format, document, Vec::new(), false);
@@ -735,7 +736,7 @@ pub mod tests {
 
     #[test]
     fn rejects_an_unsupported_document_format() {
-        let format = Value::MimeMediaType("image/urf".into());
+        let format = Value::MimeMediaType("image/tiff".into());
         let extra = vec![attribute("document-format", format)];
         let response = send(&request(operation::GET_PRINTER_ATTRIBUTES, extra));
         assert_eq!(response.code, status::DOCUMENT_FORMAT_NOT_SUPPORTED);

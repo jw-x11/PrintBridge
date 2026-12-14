@@ -5,6 +5,7 @@ mod jobs;
 mod mdns;
 mod operations;
 mod printer;
+mod raster;
 mod server;
 mod spool;
 

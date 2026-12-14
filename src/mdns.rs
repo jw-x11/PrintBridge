@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use mdns_sd::{IfKind, ServiceDaemon, ServiceInfo};
 
-use crate::printer::DOCUMENT_FORMATS;
+use crate::printer::{DOCUMENT_FORMATS, URF_SUPPORTED};
 
 /// What AirPrint and IPP Everywhere clients browse for. Each is announced by its
 /// own responder, because one registration can carry only one subtype.
@@ -36,7 +36,12 @@ impl Announcement {
             .filter(|format| **format != "application/octet-stream")
             .copied()
             .collect();
+        let mut urf = URF_SUPPORTED.join(",");
+        if self.duplex {
+            urf.push_str(",DM1");
+        }
         vec![
+            ("URF", urf),
             ("txtvers", "1".into()),
             ("qtotal", "1".into()),
             ("rp", "ipp/print".into()),

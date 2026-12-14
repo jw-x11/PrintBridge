@@ -8,6 +8,7 @@ use anyhow::{Context, Result, ensure};
 use tokio::process::Command;
 
 use crate::jobs::Ticket;
+use crate::raster;
 
 /// A print that takes longer than this is assumed to be stuck, for instance on
 /// a dialog box nobody can see.
@@ -28,9 +29,14 @@ impl Backend {
     /// Prints `document`. Dropping the returned future stops the print program,
     /// but not pages Windows has already taken into its queue.
     pub async fn print(&self, document: &Path, ticket: &Ticket) -> Result<()> {
+        // SumatraPDF cannot read raster documents, so they are converted.
+        let converted = convert_raster(document).await?;
         let Self::Sumatra { program, printer } = self else {
+            // A dry run keeps the PDF, to show what would have been printed.
             return Ok(());
         };
+        let _cleanup = converted.as_deref().map(RemoveOnDrop);
+        let document = converted.as_deref().unwrap_or(document);
         let mut command = Command::new(program);
         command
             .args(sumatra_arguments(printer, ticket, document))
@@ -44,6 +50,35 @@ impl Backend {
             "SumatraPDF could not print ({status}); check the printer name"
         );
         Ok(())
+    }
+}
+
+/// Writes a PDF next to a raster document and returns its path, or `None` if
+/// the document needs no conversion.
+async fn convert_raster(document: &Path) -> Result<Option<PathBuf>> {
+    let is_raster = document
+        .extension()
+        .is_some_and(|extension| extension == "urf" || extension == "pwg");
+    if !is_raster {
+        return Ok(None);
+    }
+    let source = document.to_path_buf();
+    let pdf = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+        let data = std::fs::read(source).context("cannot read the document")?;
+        raster::to_pdf(&data)
+    })
+    .await??;
+    // Written only after the wait, so a canceled job leaves no file behind.
+    let target = document.with_extension("converted.pdf");
+    std::fs::write(&target, pdf).context("cannot save the converted document")?;
+    Ok(Some(target))
+}
+
+struct RemoveOnDrop<'a>(&'a Path);
+
+impl Drop for RemoveOnDrop<'_> {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.0);
     }
 }
 

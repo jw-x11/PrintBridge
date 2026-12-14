@@ -12,12 +12,18 @@ const NAME: &str = "PC Print Server";
 
 /// Formats the server accepts. `application/octet-stream` asks the server to
 /// work the type out from the data.
-pub const DOCUMENT_FORMATS: [&str; 4] = [
+pub const DOCUMENT_FORMATS: [&str; 6] = [
     "application/octet-stream",
     "application/pdf",
     "image/jpeg",
     "image/png",
+    "image/urf",
+    "image/pwg-raster",
 ];
+
+/// What the URF decoder handles: version, copies, gray, color and 300 dpi.
+/// `DM1` is added for a printer that can print on both sides.
+pub const URF_SUPPORTED: [&str; 5] = ["V1.4", "CP1", "W8", "SRGB24", "RS300"];
 
 /// Paper sizes as PWG 5101.1 names, with width and height in hundredths of a
 /// millimetre. The first is the default.
@@ -219,6 +225,22 @@ impl Printer {
                 "multiple-operation-time-out",
                 Integer(INCOMING_TIMEOUT.as_secs() as i32),
             ),
+            many("urf-supported", {
+                let mut urf = keywords(&URF_SUPPORTED);
+                if self.duplex {
+                    urf.push(Keyword("DM1".into()));
+                }
+                urf
+            }),
+            one(
+                "pwg-raster-document-resolution-supported",
+                resolution.clone(),
+            ),
+            many(
+                "pwg-raster-document-type-supported",
+                keywords(&["sgray_8", "srgb_8"]),
+            ),
+            one("pwg-raster-document-sheet-back", Keyword("normal".into())),
             many(
                 "job-creation-attributes-supported",
                 keywords(&[
