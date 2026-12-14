@@ -23,6 +23,8 @@ pub const INCOMING_TIMEOUT: Duration = Duration::from_secs(120);
 pub enum State {
     /// Created, and waiting for its document.
     Held,
+    /// Ready, and waiting for someone to release it.
+    AwaitingRelease,
     Pending,
     Processing,
     Canceled,
@@ -97,6 +99,12 @@ pub enum AddError {
     SecondDocument,
     Finished,
     Save(anyhow::Error),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReleaseError {
+    NoSuchJob,
+    NotHeld,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -237,13 +245,40 @@ impl Jobs {
         }
     }
 
-    /// Puts a waiting job in the print queue. A job with no document is aborted.
+    pub fn manual_release(&self) -> bool {
+        self.spool.manual_release()
+    }
+
+    /// Turns holding of new jobs on or off. Jobs already held stay held, so that
+    /// nothing prints without someone asking for it.
+    pub fn set_manual_release(&self, manual: bool) -> anyhow::Result<()> {
+        self.spool.set_manual_release(manual)
+    }
+
+    /// Sends a held job to the print queue.
+    pub fn release(&self, id: i32) -> Result<(), ReleaseError> {
+        let mut inner = self.lock();
+        let job = inner.job(id).ok_or(ReleaseError::NoSuchJob)?;
+        if job.state != State::AwaitingRelease {
+            return Err(ReleaseError::NotHeld);
+        }
+        job.state = State::Pending;
+        // Fails only if the worker is gone, when the program is stopping.
+        let _ = self.queue.send(id);
+        Ok(())
+    }
+
+    /// Takes a job whose document has arrived: it is queued for printing, or
+    /// held if release is manual. A job with no document is aborted.
     pub fn submit(&self, id: i32) {
+        let manual = self.manual_release();
         let mut inner = self.lock();
         let Some(job) = inner.job(id).filter(|job| job.state == State::Held) else {
             return;
         };
-        if job.document.is_some() {
+        if job.document.is_some() && manual {
+            job.state = State::AwaitingRelease;
+        } else if job.document.is_some() {
             job.state = State::Pending;
             // Fails only if the worker is gone, when the program is stopping.
             let _ = self.queue.send(id);
@@ -388,6 +423,29 @@ mod tests {
         }
         // Printed documents are removed.
         assert_eq!(fs::read_dir(&*dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn manual_release_holds_jobs_until_asked() {
+        let (dir, jobs, mut queue) = jobs(true);
+        jobs.set_manual_release(true).unwrap();
+        let first = submitted(&jobs);
+        let second = submitted(&jobs);
+        assert_eq!(jobs.get(first).unwrap().state, State::AwaitingRelease);
+        assert!(queue.try_recv().is_err());
+
+        // Turning the setting off does not print what is already held.
+        jobs.set_manual_release(false).unwrap();
+        assert!(queue.try_recv().is_err());
+
+        jobs.release(second).unwrap();
+        assert_eq!(queue.try_recv(), Ok(second));
+        assert_eq!(jobs.release(second), Err(ReleaseError::NotHeld));
+        assert_eq!(jobs.release(99), Err(ReleaseError::NoSuchJob));
+
+        // A held job can be discarded, which removes its document.
+        jobs.cancel(first).unwrap();
+        assert!(!dir.join(format!("job-{first}.pdf")).exists());
     }
 
     #[test]

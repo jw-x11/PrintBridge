@@ -369,6 +369,7 @@ fn push_job(response: &mut Message, id: i32, service: Service) -> Result<(), Fai
 fn job_attributes(job: &Job, service: Service) -> Vec<Attribute> {
     let (state, reason) = match job.state {
         State::Held => (4, "job-incoming"),
+        State::AwaitingRelease => (4, "job-hold-until-specified"),
         State::Pending => (3, "none"),
         State::Processing => (5, "job-printing"),
         State::Canceled => (7, "job-canceled-by-user"),

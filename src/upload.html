@@ -16,8 +16,12 @@
   input[type=number] { width: 4.5rem; font: inherit; }
   button { font: inherit; width: 100%; padding: .7rem; }
   ul { list-style: none; padding: 0; }
-  li { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem 0; border-bottom: 1px solid #8884; }
-  li span:first-child { overflow-wrap: anywhere; }
+  li { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; padding: .5rem 0; border-bottom: 1px solid #8884; }
+  li span:first-child { overflow-wrap: anywhere; margin-right: auto; }
+  li button { width: auto; padding: .3rem .8rem; }
+  li .actions { display: flex; gap: .5rem; }
+  fieldset { border: 1px solid #8884; border-radius: .5rem; padding: .25rem .9rem; margin: 1rem 0; }
+  fieldset label { margin: .5rem 0; }
 </style>
 </head>
 <body>
@@ -37,6 +41,11 @@
 </form>
 </section>
 <section role="tabpanel" id="jobs" aria-labelledby="jobs-tab" hidden>
+  <fieldset id="mode">
+    <legend>Release</legend>
+    <label><input type="radio" name="mode" value="auto"> Automatic: print as soon as a job arrives</label>
+    <label><input type="radio" name="mode" value="manual"> Manual: hold each job until you release it</label>
+  </fieldset>
   <p id="empty">No jobs yet.</p>
   <ul id="list"></ul>
 </section>
@@ -66,23 +75,74 @@ for (const tab of tabs) {
 }
 showTab();
 
-async function refresh() {
+const jobsTab = document.getElementById("jobs-tab");
+const modes = [...document.querySelectorAll("input[name=mode]")];
+// What is on screen, so that it is redrawn only when it changes. Redrawing
+// every time could replace a button just as it is being pressed.
+let shown = "";
+
+// Sends a change to the server, then shows the result.
+async function send(path) {
+  message.textContent = "";
   try {
-    const jobs = await (await fetch("jobs")).json();
-    empty.hidden = jobs.length > 0;
-    // textContent, because file names are whatever the sender chose.
-    list.replaceChildren(...jobs.map(job => {
-      const item = document.createElement("li");
-      for (const text of [job.name, job.state]) {
-        const part = document.createElement("span");
-        part.textContent = text;
-        item.append(part);
-      }
-      return item;
-    }));
+    const response = await fetch(path, { method: "POST" });
+    if (!response.ok) message.textContent = await response.text();
   } catch {
     message.textContent = "Cannot reach the print server.";
   }
+  shown = "";
+  await refresh();
+}
+
+function button(label, job, action) {
+  const element = document.createElement("button");
+  element.type = "button";
+  element.textContent = label;
+  element.setAttribute("aria-label", `${label} ${job.name}`);
+  element.addEventListener("click", () => {
+    element.disabled = true;
+    send(`jobs/${job.id}/${action}`);
+  });
+  return element;
+}
+
+function row(job) {
+  const item = document.createElement("li");
+  // textContent, because file names are whatever the sender chose.
+  for (const text of [job.name, job.state]) {
+    const part = document.createElement("span");
+    part.textContent = text;
+    item.append(part);
+  }
+  // Kept together, so that the buttons of a row never split across lines.
+  const actions = document.createElement("span");
+  actions.className = "actions";
+  if (job.state === "held") actions.append(button("Release", job, "release"));
+  if (["held", "waiting", "printing"].includes(job.state)) {
+    actions.append(button("Cancel", job, "cancel"));
+  }
+  if (actions.hasChildNodes()) item.append(actions);
+  return item;
+}
+
+async function refresh() {
+  try {
+    const text = await (await fetch("jobs")).text();
+    if (text === shown) return;
+    shown = text;
+    const { manual_release, jobs } = JSON.parse(text);
+    for (const mode of modes) mode.checked = (mode.value === "manual") === manual_release;
+    const held = jobs.filter(job => job.state === "held").length;
+    jobsTab.textContent = held ? `Jobs (${held} held)` : "Jobs";
+    empty.hidden = jobs.length > 0;
+    list.replaceChildren(...jobs.map(row));
+  } catch {
+    message.textContent = "Cannot reach the print server.";
+  }
+}
+
+for (const mode of modes) {
+  mode.addEventListener("change", () => send(`mode/${mode.value}`));
 }
 
 form.addEventListener("submit", async event => {

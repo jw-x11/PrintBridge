@@ -1,11 +1,14 @@
 //! The folder where received documents are saved.
 
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use anyhow::{Context, Result};
+
+/// The file that marks manual release as on.
+const MANUAL_RELEASE: &str = "manual-release";
 
 pub struct Spool {
     dir: PathBuf,
@@ -32,6 +35,25 @@ impl Spool {
             dir: dir.to_path_buf(),
             next_id: AtomicI32::new(last_id.saturating_add(1)),
         })
+    }
+
+    /// Whether jobs wait to be released by hand. Remembered as a file here, so
+    /// that it survives a restart.
+    pub fn manual_release(&self) -> bool {
+        self.dir.join(MANUAL_RELEASE).exists()
+    }
+
+    pub fn set_manual_release(&self, manual: bool) -> Result<()> {
+        let path = self.dir.join(MANUAL_RELEASE);
+        let result = if manual {
+            fs::write(&path, b"")
+        } else {
+            match fs::remove_file(&path) {
+                Err(problem) if problem.kind() != ErrorKind::NotFound => Err(problem),
+                _ => Ok(()),
+            }
+        };
+        result.context("cannot save the release setting")
     }
 
     /// A job id that has not been used.
@@ -107,6 +129,18 @@ pub mod tests {
         assert_eq!(fs::read(dir.join("job-1.pdf")).unwrap(), b"one");
         assert_eq!(fs::read(dir.join("job-2.jpg")).unwrap(), b"two");
         assert_eq!(fs::read_dir(&*dir).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn remembers_the_release_setting() {
+        let dir = TempDir::new();
+        let spool = Spool::open(&dir).unwrap();
+        assert!(!spool.manual_release());
+        spool.set_manual_release(true).unwrap();
+        assert!(Spool::open(&dir).unwrap().manual_release());
+        spool.set_manual_release(false).unwrap();
+        spool.set_manual_release(false).unwrap();
+        assert!(!spool.manual_release());
     }
 
     #[test]
