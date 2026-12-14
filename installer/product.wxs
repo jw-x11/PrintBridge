@@ -57,6 +57,10 @@
       <RegistrySearch Id="InstalledWebPort" Root="HKLM" Key="SOFTWARE\PrintBridge"
                       Name="WebPort" Type="raw" Win64="yes" />
     </Property>
+    <Property Id="CLEANUP_MINUTES" Value="1440" Secure="yes">
+      <RegistrySearch Id="SavedCleanup" Root="HKLM" Key="SOFTWARE\PrintBridge"
+                      Name="CleanupMinutes" Type="raw" Win64="yes" />
+    </Property>
     <!-- The same for a copy installed under the earlier name. -->
     <Property Id="OLD_WEB_PORT">
       <RegistrySearch Id="EarlierWebPort" Root="HKLM" Key="SOFTWARE\PcPrintServer"
@@ -177,6 +181,7 @@
           <RegistryValue Name="DisplayName" Type="string" Value="[DISPLAY_NAME]" />
           <RegistryValue Name="ServiceName" Type="string" Value="[SERVICE_NAME]" />
           <RegistryValue Name="WebPort" Type="string" Value="[WEB_PORT]" />
+          <RegistryValue Name="CleanupMinutes" Type="string" Value="[CLEANUP_MINUTES]" />
           <RegistryValue Name="AccountKind" Type="string" Value="[ACCOUNT_KIND]" />
           <RegistryValue Name="Color" Type="string" Value="v[OPT_COLOR]" />
           <RegistryValue Name="Duplex" Type="string" Value="v[OPT_DUPLEX]" />
@@ -206,7 +211,7 @@
 
     <!-- Writes config.toml from the answers, before the service starts. -->
     <SetProperty Id="WriteConfig" Before="WriteConfig" Sequence="execute"
-                 Value="&quot;[INSTALLFOLDER]printbridge.exe&quot; configure --config &quot;[INSTALLFOLDER]config.toml&quot; --printer &quot;[PRINTER_NAME]&quot; --color &quot;[OPT_COLOR]&quot; --duplex &quot;[OPT_DUPLEX]&quot; --dry-run &quot;[OPT_DRYRUN]&quot; --display-name &quot;[DISPLAY_NAME]&quot; --service-name &quot;[SERVICE_NAME]&quot; --web-port &quot;[WEB_PORT]&quot; --data-dir &quot;[DATAFOLDER].&quot;" />
+                 Value="&quot;[INSTALLFOLDER]printbridge.exe&quot; configure --config &quot;[INSTALLFOLDER]config.toml&quot; --printer &quot;[PRINTER_NAME]&quot; --color &quot;[OPT_COLOR]&quot; --duplex &quot;[OPT_DUPLEX]&quot; --dry-run &quot;[OPT_DRYRUN]&quot; --display-name &quot;[DISPLAY_NAME]&quot; --service-name &quot;[SERVICE_NAME]&quot; --web-port &quot;[WEB_PORT]&quot; --cleanup-minutes &quot;[CLEANUP_MINUTES]&quot; --data-dir &quot;[DATAFOLDER].&quot;" />
     <CustomAction Id="WriteConfig" BinaryKey="WixCA" DllEntry="WixQuietExec64"
                   Execute="deferred" Impersonate="no" Return="check" />
 

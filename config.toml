@@ -19,6 +19,11 @@ ipp_port = 631
 # Web upload page port.
 web_port = 9080
 
+# How often, in minutes, finished jobs (done, failed or canceled) and their files
+# are cleared. Jobs waiting to print or to be released are kept. 1440 is 24
+# hours. Everything is also cleared when the server starts.
+cleanup_minutes = 1440
+
 # Name the Windows service is registered under.
 service_name = "PrintBridge"
 

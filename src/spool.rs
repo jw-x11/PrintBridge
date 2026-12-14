@@ -1,5 +1,6 @@
 //! The folder where received documents are saved.
 
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -23,18 +24,34 @@ impl Spool {
             .with_context(|| format!("cannot create spool folder {}", dir.display()))?;
         let mut last_id: i32 = 0;
         for entry in fs::read_dir(dir)? {
-            let name = entry?.file_name();
-            let id = name
-                .to_str()
-                .and_then(|name| name.strip_prefix("job-"))
-                .and_then(|rest| rest.split('.').next())
-                .and_then(|id| id.parse().ok());
-            last_id = last_id.max(id.unwrap_or(0));
+            last_id = last_id.max(job_of(&entry?.file_name()).unwrap_or(0));
         }
         Ok(Self {
             dir: dir.to_path_buf(),
             next_id: AtomicI32::new(last_id.saturating_add(1)),
         })
+    }
+
+    /// Deletes the files of every job but those in `keep`. Other files, such as
+    /// the release setting, stay.
+    pub fn remove_job_files(&self, keep: &[i32]) {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(problem) => {
+                tracing::warn!("cannot clean the spool folder: {problem}");
+                return;
+            }
+        };
+        for entry in entries.flatten() {
+            let Some(id) = job_of(&entry.file_name()) else {
+                continue;
+            };
+            if !keep.contains(&id)
+                && let Err(problem) = fs::remove_file(entry.path())
+            {
+                tracing::warn!("cannot delete {}: {problem}", entry.path().display());
+            }
+        }
     }
 
     /// Whether jobs wait to be released by hand. Remembered as a file here, so
@@ -76,6 +93,16 @@ impl Spool {
         tracing::info!("saved job {id}: {}", path.display());
         Ok(path)
     }
+}
+
+/// The job a file in the spool belongs to, from a name such as `job-12.pdf`.
+fn job_of(name: &OsStr) -> Option<i32> {
+    name.to_str()?
+        .strip_prefix("job-")?
+        .split('.')
+        .next()?
+        .parse()
+        .ok()
 }
 
 fn write_new(path: &Path, data: &[u8]) -> std::io::Result<()> {
@@ -141,6 +168,30 @@ pub mod tests {
         spool.set_manual_release(false).unwrap();
         spool.set_manual_release(false).unwrap();
         assert!(!spool.manual_release());
+    }
+
+    #[test]
+    fn removes_job_files_but_not_those_kept() {
+        let dir = TempDir::new();
+        let spool = Spool::open(&dir).unwrap();
+        for name in [
+            "job-1.pdf",
+            "job-2.urf",
+            "job-2.converted.pdf",
+            "job-3.part",
+        ] {
+            fs::write(dir.join(name), b"x").unwrap();
+        }
+        fs::write(dir.join("notes.txt"), b"x").unwrap();
+        spool.set_manual_release(true).unwrap();
+
+        spool.remove_job_files(&[2]);
+
+        for kept in ["job-2.urf", "job-2.converted.pdf", "notes.txt"] {
+            assert!(dir.join(kept).exists(), "removed: {kept}");
+        }
+        assert!(!dir.join("job-1.pdf").exists() && !dir.join("job-3.part").exists());
+        assert!(spool.manual_release());
     }
 
     #[test]

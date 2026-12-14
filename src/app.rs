@@ -3,6 +3,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use tokio::sync::watch;
@@ -18,7 +19,7 @@ use crate::spool::Spool;
 use crate::web;
 
 const USAGE: &str = "usage: printbridge [run | install | uninstall] [--config <file>]\n\
-       printbridge configure --config <file> [--printer <name>] [--color 0|1] [--duplex 0|1] [--dry-run 0|1] [--display-name <name>] [--service-name <name>] [--web-port <port>] [--data-dir <folder>]\n\
+       printbridge configure --config <file> [--printer <name>] [--color 0|1] [--duplex 0|1] [--dry-run 0|1] [--display-name <name>] [--service-name <name>] [--web-port <port>] [--data-dir <folder>] [--cleanup-minutes <n>]\n\
        printbridge remove-data --config <file> --data-dir <folder>";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -144,6 +145,10 @@ pub async fn serve(
 
     // Without printing, the saved document is the only result.
     let (jobs, queue) = Jobs::new(spool, printer.started, config.dry_run);
+    // Nothing left from an earlier run can be printed or released any more.
+    jobs.clear_finished();
+    let every = Duration::from_secs(u64::from(config.cleanup_minutes) * 60);
+    let cleaner = tokio::spawn(jobs::clear_regularly(jobs.clone(), every));
     let worker = tokio::spawn(jobs::work(jobs.clone(), queue, backend));
     // Phones cannot find the printer without this, but it can still be used by
     // address, so failing here does not stop the server.
@@ -178,6 +183,7 @@ pub async fn serve(
         axum::serve(web_listener, web).with_graceful_shutdown(stopped(stopping)),
     );
     // Stops any print still in progress.
+    cleaner.abort();
     worker.abort();
     let _ = worker.await;
     result?;

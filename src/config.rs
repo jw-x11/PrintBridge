@@ -9,6 +9,9 @@ use serde::Deserialize;
 /// File names looked for in each search folder, highest priority first.
 const FILE_NAMES: [&str; 2] = ["config.local.toml", "config.toml"];
 
+/// A year.
+const MAX_CLEANUP_MINUTES: u32 = 365 * 24 * 60;
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -21,6 +24,8 @@ pub struct Config {
     pub ipp_port: u16,
     /// TCP port for the web upload page.
     pub web_port: u16,
+    /// How often finished jobs and their files are cleared, in minutes.
+    pub cleanup_minutes: u32,
     /// Name the Windows service is registered under.
     pub service_name: String,
     /// SumatraPDF executable. A relative path is relative to the config file.
@@ -45,6 +50,7 @@ impl Default for Config {
             display_name: String::new(),
             ipp_port: 631,
             web_port: 9080,
+            cleanup_minutes: 24 * 60,
             service_name: "PrintBridge".into(),
             sumatra_path: "SumatraPDF-3.6.1-64/SumatraPDF-3.6.1-64.exe".into(),
             spool_dir: "spool".into(),
@@ -80,6 +86,9 @@ impl Config {
     pub fn validate(&self) -> Result<()> {
         if self.ipp_port == 0 || self.web_port == 0 {
             bail!("ports must be between 1 and 65535");
+        }
+        if !(1..=MAX_CLEANUP_MINUTES).contains(&self.cleanup_minutes) {
+            bail!("cleanup_minutes must be between 1 and {MAX_CLEANUP_MINUTES}");
         }
         if self.ipp_port == self.web_port {
             bail!("ipp_port and web_port must be different");
@@ -138,6 +147,8 @@ mod tests {
         for text in [
             "ipp_port = 0",
             "web_port = 631",
+            "cleanup_minutes = 0",
+            "cleanup_minutes = 525601",
             "ipp_port = 70000",
             "service_name = \" \"",
             "display_name = \"a\\nb\"",

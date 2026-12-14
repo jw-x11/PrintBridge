@@ -20,6 +20,7 @@ pub struct Answers {
     /// `None` keeps what the file has, or the default.
     pub service_name: Option<String>,
     pub web_port: Option<u16>,
+    pub cleanup_minutes: Option<u32>,
     /// Folder for the log and received files, when it is not the folder of the
     /// config file.
     pub data_dir: Option<PathBuf>,
@@ -51,6 +52,10 @@ impl Answers {
                 Some("--service-name") => answers.service_name = Some(value),
                 Some("--web-port") => {
                     answers.web_port = Some(value.parse().context("the web port is not a number")?);
+                }
+                Some("--cleanup-minutes") => {
+                    let minutes = value.parse().context("the cleanup time is not a number")?;
+                    answers.cleanup_minutes = Some(minutes);
                 }
                 _ => bail!("unknown setting {}", name.to_string_lossy()),
             }
@@ -98,6 +103,9 @@ pub fn write(path: &Path, answers: &Answers) -> Result<()> {
     }
     if let Some(port) = answers.web_port {
         config.web_port = port;
+    }
+    if let Some(minutes) = answers.cleanup_minutes {
+        config.cleanup_minutes = minutes;
     }
     // A file the server would refuse to load must not be written.
     config.validate()?;
@@ -153,6 +161,7 @@ fn render(config: &Config) -> String {
          dry_run = {}\n\
          ipp_port = {}\n\
          web_port = {}\n\
+         cleanup_minutes = {}\n\
          service_name = {}\n\
          sumatra_path = {}\n\
          spool_dir = {}\n\
@@ -164,6 +173,7 @@ fn render(config: &Config) -> String {
         config.dry_run,
         config.ipp_port,
         config.web_port,
+        config.cleanup_minutes,
         text(&config.service_name),
         path(&config.sumatra_path),
         path(&config.spool_dir),
@@ -201,6 +211,7 @@ mod tests {
             display_name: String::new(),
             service_name: None,
             web_port: None,
+            cleanup_minutes: None,
             data_dir: None,
         };
         assert_eq!(answers, expected);
@@ -260,6 +271,7 @@ mod tests {
             display_name: "Office 打印机".into(),
             service_name: Some("My Printer".into()),
             web_port: Some(8000),
+            cleanup_minutes: Some(90),
             data_dir: None,
         };
         write(&path, &answers).unwrap();
@@ -269,6 +281,7 @@ mod tests {
         assert_eq!(written.display_name, "Office 打印机");
         assert_eq!(written.service_name, "My Printer");
         assert_eq!(written.web_port, 8000);
+        assert_eq!(written.cleanup_minutes, 90);
 
         let changed = fs::read_to_string(&path)
             .unwrap()

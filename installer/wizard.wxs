@@ -129,8 +129,12 @@
                  Text="&amp;Web page port:" />
         <Control Id="Port" Type="Edit" X="20" Y="149" Width="70" Height="18"
                  Property="WEB_PORT" />
+        <Control Id="CleanupLabel" Type="Text" X="150" Y="136" Width="200" Height="12"
+                 Text="C&amp;lear finished jobs every (minutes):" />
+        <Control Id="Cleanup" Type="Edit" X="150" Y="149" Width="70" Height="18"
+                 Property="CLEANUP_MINUTES" />
         <Control Id="PortHelp" Type="Text" X="20" Y="174" Width="330" Height="30" NoPrefix="yes"
-                 Text="The upload page is at http://&lt;this PC&gt;:port. Printing from phones does not use it." />
+                 Text="The upload page is at http://&lt;this PC&gt;:port. Printing from phones does not use it. 1440 minutes is 24 hours." />
 
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
         <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Back" />

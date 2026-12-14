@@ -311,6 +311,18 @@ impl Jobs {
         }
     }
 
+    /// Forgets finished jobs and deletes their files, along with any file that
+    /// no job owns. At startup that is every job file, as the list is empty.
+    pub fn clear_finished(&self) {
+        // The lock is held while deleting, so no job can start meanwhile.
+        let mut inner = self.lock();
+        inner.jobs.retain(|job| !job.state.is_finished());
+        let mut keep: Vec<i32> = inner.jobs.iter().map(|job| job.id).collect();
+        // A job canceled while printing is finished, but its file is in use.
+        keep.extend(inner.printing.as_ref().map(|printing| printing.0));
+        self.spool.remove_job_files(&keep);
+    }
+
     pub fn get(&self, id: i32) -> Option<Job> {
         self.lock().job(id).cloned()
     }
@@ -398,6 +410,17 @@ impl Jobs {
     }
 }
 
+/// Clears finished jobs each time `every` has passed.
+pub async fn clear_regularly(jobs: Arc<Jobs>, every: Duration) {
+    let first = tokio::time::Instant::now() + every;
+    let mut timer = tokio::time::interval_at(first, every);
+    loop {
+        timer.tick().await;
+        tracing::info!("cleaning up finished jobs");
+        jobs.clear_finished();
+    }
+}
+
 /// Prints queued jobs, one at a time, until the queue is closed.
 pub async fn work(jobs: Arc<Jobs>, mut queue: mpsc::UnboundedReceiver<i32>, backend: Backend) {
     while let Some(id) = queue.recv().await {
@@ -473,6 +496,41 @@ mod tests {
         // A held job can be discarded, which removes its document.
         jobs.cancel(first).unwrap();
         assert!(!dir.join(format!("job-{first}.pdf")).exists());
+    }
+
+    #[test]
+    fn clearing_removes_only_finished_jobs() {
+        let (dir, jobs, _queue) = jobs(true);
+        fs::write(dir.join("job-90.pdf"), b"left from an earlier run").unwrap();
+        jobs.set_manual_release(true).unwrap();
+        let held = submitted(&jobs);
+        jobs.set_manual_release(false).unwrap();
+        let printing = submitted(&jobs);
+        let waiting = submitted(&jobs);
+        let receiving = jobs.create("test".into(), "me".into(), Ticket::default());
+        let failed = submitted(&jobs);
+        assert!(jobs.start(failed).is_some());
+        jobs.finish(failed, Some(Err(anyhow::anyhow!("no printer"))));
+        assert!(jobs.start(printing).is_some());
+
+        jobs.clear_finished();
+
+        let left: Vec<i32> = jobs.list().iter().map(|job| job.id).collect();
+        assert_eq!(left, [held, printing, waiting, receiving]);
+        for id in [held, printing, waiting] {
+            assert!(dir.join(format!("job-{id}.pdf")).exists(), "job {id}");
+        }
+        assert_eq!(fs::read_dir(&*dir).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn a_job_canceled_while_printing_keeps_its_file_until_it_stops() {
+        let (dir, jobs, _queue) = jobs(true);
+        let id = submitted(&jobs);
+        assert!(jobs.start(id).is_some());
+        jobs.cancel(id).unwrap();
+        jobs.clear_finished();
+        assert!(dir.join(format!("job-{id}.pdf")).exists());
     }
 
     #[test]

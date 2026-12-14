@@ -32,6 +32,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_YESNO,
 };
 
+/// The longest time between cleanups, in minutes: a year.
+const MAX_CLEANUP_MINUTES: u32 = 365 * 24 * 60;
+
 /// Longest printer name, in bytes: what network discovery allows.
 const MAX_DISPLAY_NAME: usize = 63;
 
@@ -313,7 +316,17 @@ fn web_port(typed: &str, own_port: Option<u16>) -> Result<u16, &'static str> {
     Ok(port)
 }
 
-/// Checks `DISPLAY_NAME`, `SERVICE_NAME` and `WEB_PORT`, and sets `NAMES_ERROR` to what is
+/// The minutes between cleanups, or what is wrong with what was typed.
+fn cleanup_minutes(typed: &str) -> Result<u32, &'static str> {
+    typed
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|minutes| (1..=MAX_CLEANUP_MINUTES).contains(minutes))
+        .ok_or("The cleanup time must be a whole number of minutes, from 1 to 525600.")
+}
+
+/// Checks `DISPLAY_NAME`, `SERVICE_NAME`, `WEB_PORT` and `CLEANUP_MINUTES`, and sets `NAMES_ERROR` to what is
 /// wrong or clears it.
 #[unsafe(no_mangle)]
 pub extern "system" fn ValidateNames(install: MSIHANDLE) -> u32 {
@@ -330,7 +343,10 @@ pub extern "system" fn ValidateNames(install: MSIHANDLE) -> u32 {
     let checked = web_port(&property(install, "WEB_PORT"), own_port);
 
     let shown = property(install, "DISPLAY_NAME").trim().to_string();
-    let problem = display_name_problem(&shown).or_else(|| service_name_problem(&name));
+    let cleanup = cleanup_minutes(&property(install, "CLEANUP_MINUTES"));
+    let problem = display_name_problem(&shown)
+        .or_else(|| service_name_problem(&name))
+        .or(cleanup.err());
 
     let error = match (problem, checked) {
         (Some(problem), _) | (None, Err(problem)) => problem,
@@ -338,6 +354,9 @@ pub extern "system" fn ValidateNames(install: MSIHANDLE) -> u32 {
             set_property(install, "DISPLAY_NAME", &shown);
             set_property(install, "SERVICE_NAME", &name);
             set_property(install, "WEB_PORT", &port.to_string());
+            if let Ok(minutes) = cleanup {
+                set_property(install, "CLEANUP_MINUTES", &minutes.to_string());
+            }
             ""
         }
     };
@@ -466,6 +485,7 @@ mod tests {
             property(session, "ACCOUNT_ERROR")
         };
         assert_eq!(property(session, "SERVICE_NAME"), "PrintBridge");
+        assert_eq!(property(session, "CLEANUP_MINUTES"), "1440");
         assert_eq!(property(session, "WEB_PORT"), "9080");
         set_property(session, "DISPLAY_NAME", " 办公室 Printer ");
         set_property(session, "SERVICE_NAME", " Office printer ");
@@ -518,6 +538,15 @@ mod tests {
             &"印".repeat(22),
         ] {
             assert!(display_name_problem(bad).is_some(), "accepted: {bad}");
+        }
+    }
+
+    #[test]
+    fn checks_cleanup_times() {
+        assert_eq!(cleanup_minutes(" 1440 "), Ok(1440));
+        assert_eq!(cleanup_minutes("1"), Ok(1));
+        for bad in ["", "0", "-5", "1.5", "525601", "daily"] {
+            assert!(cleanup_minutes(bad).is_err(), "accepted: {bad}");
         }
     }
 

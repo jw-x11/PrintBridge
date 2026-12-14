@@ -28,6 +28,10 @@ You need 64-bit Windows and the printer's driver.
 
 The upload page is at `http://<PC-IP>:9080`. The network must be set to **Private** in Windows. If something goes wrong, check the log at `C:\ProgramData\PrintBridge\printbridge.log`.
 
+## Stored files
+
+PrintBridge deletes all job files when it starts, as the job list does not survive a restart. While running, it clears finished jobs (done, failed or canceled) and their files every 24 hours. Jobs waiting to print or to be released are kept. Change the interval with `cleanup_minutes` in the config file or in the setup wizard.
+
 ## Security
 
 PrintBridge has **no password**. Anyone who can reach it on your network can print, cancel and release jobs. Use it only on a network you trust, and do not forward its ports to the internet.
