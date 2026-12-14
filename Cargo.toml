@@ -15,6 +15,7 @@ toml = "1.2.3"
 tracing = "0.1"
 tracing-subscriber = "0.3"
 uuid = { version = "1", features = ["v5"] }
+windows-service = "0.8"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
