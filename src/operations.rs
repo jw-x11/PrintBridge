@@ -8,6 +8,8 @@ use crate::printer::{DOCUMENT_FORMATS, Printer, paper_name};
 pub mod operation {
     pub const PRINT_JOB: u16 = 0x0002;
     pub const VALIDATE_JOB: u16 = 0x0004;
+    pub const CREATE_JOB: u16 = 0x0005;
+    pub const SEND_DOCUMENT: u16 = 0x0006;
     pub const GET_PRINTER_ATTRIBUTES: u16 = 0x000B;
 }
 
@@ -44,6 +46,8 @@ pub fn handle(request: &Message, document: &[u8], service: Service) -> Message {
         operation::PRINT_JOB => print_job(request, document, service),
         operation::GET_PRINTER_ATTRIBUTES => get_printer_attributes(request, service),
         operation::VALIDATE_JOB => validate_job(request, printer, uri),
+        operation::CREATE_JOB => create_empty_job(request, service),
+        operation::SEND_DOCUMENT => send_document(request, document, service),
         _ => Err((status::OPERATION_NOT_SUPPORTED, "operation not supported")),
     });
     result.unwrap_or_else(|(code, reason)| error(request.version, request.request_id, code, reason))
@@ -134,6 +138,64 @@ fn print_job(request: &Message, document: &[u8], service: Service) -> Result<Mes
     service.jobs.submit(id);
     push_job(&mut response, id, service)?;
     Ok(response)
+}
+
+/// Adds a job whose document comes later, with Send-Document.
+fn create_empty_job(request: &Message, service: Service) -> Result<Message, Failure> {
+    let mut response = validate_job(request, service.printer, service.uri)?;
+    if response.code >= status::BAD_REQUEST {
+        return Ok(response);
+    }
+    let id = create_job(request, service);
+    push_job(&mut response, id, service)?;
+    Ok(response)
+}
+
+/// Takes the document of a job made with Create-Job. `last-document` says the
+/// job is complete; some clients say so in a second request with no data.
+fn send_document(request: &Message, document: &[u8], service: Service) -> Result<Message, Failure> {
+    let id = job_id(request)?;
+    let [Value::Boolean(last)] = *operation_values(request, "last-document") else {
+        return Err((status::BAD_REQUEST, "last-document is required"));
+    };
+    let job = service
+        .jobs
+        .get(id)
+        .ok_or((status::NOT_FOUND, "no such job"))?;
+    if job.state != State::Held {
+        return Err((
+            status::NOT_POSSIBLE,
+            "the job is not waiting for a document",
+        ));
+    }
+
+    if !document.is_empty() {
+        check_document_format(request)?;
+        let extension = document_type(request, document)?;
+        service
+            .jobs
+            .add_document(id, document, extension)
+            .map_err(add_failure)?;
+    }
+    if last {
+        service.jobs.submit(id);
+    }
+
+    let mut response = response(request.version, request.request_id, status::OK);
+    push_job(&mut response, id, service)?;
+    Ok(response)
+}
+
+/// The job a request is about, from its `job-uri` or `job-id`.
+fn job_id(request: &Message) -> Result<i32, Failure> {
+    let id = match operation_values(request, "job-uri") {
+        [Value::Uri(uri)] => uri.rsplit('/').next().and_then(|id| id.parse().ok()),
+        _ => match operation_values(request, "job-id") {
+            [Value::Integer(id)] => Some(*id),
+            _ => None,
+        },
+    };
+    id.ok_or((status::BAD_REQUEST, "job-id or job-uri is required"))
 }
 
 /// Adds a job with the request's name, user and settings.
@@ -678,6 +740,59 @@ pub mod tests {
         let extra = vec![attribute("compression", Value::Keyword("gzip".into()))];
         let response = send(&request(operation::VALIDATE_JOB, extra));
         assert_eq!(response.code, status::COMPRESSION_NOT_SUPPORTED);
+    }
+
+    fn job_value(response: &Message, name: &str) -> Value {
+        let job = response.group(group_tag::JOB).unwrap();
+        job.get(name).unwrap().values[0].clone()
+    }
+
+    fn send_document_request(id: i32, last: bool) -> Message {
+        let extra = vec![
+            attribute("job-id", Value::Integer(id)),
+            attribute("last-document", Value::Boolean(last)),
+        ];
+        request(operation::SEND_DOCUMENT, extra)
+    }
+
+    #[test]
+    fn create_job_then_send_document() {
+        // The document comes with the last request, or before an empty one.
+        for split in [false, true] {
+            let harness = Harness::new();
+            let created = harness.send(&request(operation::CREATE_JOB, Vec::new()), b"");
+            assert_eq!(created.code, status::OK);
+            assert_eq!(job_value(&created, "job-state"), Value::Enum(4));
+            let Value::Integer(id) = job_value(&created, "job-id") else {
+                panic!("job-id is not a number");
+            };
+
+            let mut sent = harness.send(&send_document_request(id, !split), b"%PDF-1.7");
+            if split {
+                assert_eq!(job_value(&sent, "job-state"), Value::Enum(4));
+                sent = harness.send(&send_document_request(id, true), b"");
+            }
+            assert_eq!(sent.code, status::OK);
+            assert_eq!(job_value(&sent, "job-state"), Value::Enum(3));
+            assert_eq!(harness.files(), [format!("job-{id}.pdf")]);
+        }
+    }
+
+    #[test]
+    fn send_document_refuses_wrong_requests() {
+        let harness = Harness::new();
+        harness.send(&request(operation::CREATE_JOB, Vec::new()), b"");
+
+        let unknown = harness.send(&send_document_request(9, true), b"%PDF-1.7");
+        assert_eq!(unknown.code, status::NOT_FOUND);
+
+        harness.send(&send_document_request(1, false), b"%PDF-1.7");
+        let second = harness.send(&send_document_request(1, true), b"%PDF-1.7");
+        assert_eq!(second.code, status::MULTIPLE_DOCUMENTS_NOT_SUPPORTED);
+
+        let extra = vec![attribute("job-id", Value::Integer(1))];
+        let no_last = harness.send(&request(operation::SEND_DOCUMENT, extra), b"");
+        assert_eq!(no_last.code, status::BAD_REQUEST);
     }
 
     #[test]

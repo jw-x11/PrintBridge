@@ -5,6 +5,7 @@ use std::time::Instant;
 use uuid::Uuid;
 
 use crate::ipp::{Attribute, Group, Value, value_tag};
+use crate::jobs::INCOMING_TIMEOUT;
 
 /// Name shown to clients.
 const NAME: &str = "PC Print Server";
@@ -170,7 +171,13 @@ impl Printer {
             many("ipp-versions-supported", keywords(&["1.1", "2.0"])),
             many(
                 "operations-supported",
-                vec![Enum(0x0002), Enum(0x0004), Enum(0x000B)],
+                vec![
+                    Enum(0x0002),
+                    Enum(0x0004),
+                    Enum(0x0005),
+                    Enum(0x0006),
+                    Enum(0x000B),
+                ],
             ),
             one("charset-configured", Charset("utf-8".into())),
             one("charset-supported", Charset("utf-8".into())),
@@ -193,6 +200,10 @@ impl Printer {
             one("compression-supported", Keyword("none".into())),
             one("pdl-override-supported", Keyword("attempted".into())),
             one("multiple-document-jobs-supported", Boolean(false)),
+            one(
+                "multiple-operation-time-out",
+                Integer(INCOMING_TIMEOUT.as_secs() as i32),
+            ),
             many(
                 "job-creation-attributes-supported",
                 keywords(&[
