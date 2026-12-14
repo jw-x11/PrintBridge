@@ -25,7 +25,7 @@ You need 64-bit Windows and the printer's driver.
 2. Run the `.msi` on the PC with the printer.
 3. On a phone on the same Wi-Fi, open a file, choose **Print**, and pick **PrintBridge**.
 
-The upload page is at `http://<PC-IP>:9080`. [DEPLOY.md](DEPLOY.md) has the full instructions and troubleshooting.
+The upload page is at `http://<PC-IP>:9080`. The network must be set to **Private** in Windows. If something goes wrong, check the log at `C:\ProgramData\PrintBridge\printbridge.log`.
 
 ## Security
 
