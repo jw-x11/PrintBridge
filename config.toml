@@ -17,7 +17,7 @@ duplex = false
 ipp_port = 631
 
 # Web upload page port.
-web_port = 8080
+web_port = 9080
 
 # Name the Windows service is registered under.
 service_name = "PrintBridge"

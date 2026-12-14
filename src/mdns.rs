@@ -144,7 +144,7 @@ mod tests {
             instance: "PrintBridge test".into(),
             computer: "My PC_1".into(),
             port: 631,
-            web_port: 8080,
+            web_port: 9080,
             uuid: "1234".into(),
             color: true,
             duplex: false,

@@ -44,7 +44,7 @@ impl Default for Config {
             printer_name: String::new(),
             display_name: String::new(),
             ipp_port: 631,
-            web_port: 8080,
+            web_port: 9080,
             service_name: "PrintBridge".into(),
             sumatra_path: "SumatraPDF-3.6.1-64/SumatraPDF-3.6.1-64.exe".into(),
             spool_dir: "spool".into(),
@@ -114,7 +114,7 @@ mod tests {
     fn empty_file_gives_defaults() {
         let config = parse("").unwrap();
         assert_eq!(config.printer_name, "");
-        assert_eq!((config.ipp_port, config.web_port), (631, 8080));
+        assert_eq!((config.ipp_port, config.web_port), (631, 9080));
         assert_eq!(config.service_name, "PrintBridge");
         assert!(config.sumatra_path.starts_with("base"));
     }

@@ -466,7 +466,7 @@ mod tests {
             property(session, "ACCOUNT_ERROR")
         };
         assert_eq!(property(session, "SERVICE_NAME"), "PrintBridge");
-        assert_eq!(property(session, "WEB_PORT"), "8080");
+        assert_eq!(property(session, "WEB_PORT"), "9080");
         set_property(session, "DISPLAY_NAME", " 办公室 Printer ");
         set_property(session, "SERVICE_NAME", " Office printer ");
         set_property(session, "WEB_PORT", "18080");

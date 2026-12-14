@@ -47,7 +47,7 @@
       <RegistrySearch Id="SavedServiceName" Root="HKLM" Key="SOFTWARE\PrintBridge"
                       Name="ServiceName" Type="raw" Win64="yes" />
     </Property>
-    <Property Id="WEB_PORT" Value="8080" Secure="yes">
+    <Property Id="WEB_PORT" Value="9080" Secure="yes">
       <RegistrySearch Id="SavedWebPort" Root="HKLM" Key="SOFTWARE\PrintBridge"
                       Name="WebPort" Type="raw" Win64="yes" />
     </Property>
