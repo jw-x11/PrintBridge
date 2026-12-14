@@ -81,6 +81,8 @@ The server is written in Rust. The source is in [src/](src/) and the installer i
 
 ## License
 
-PrintBridge is released under the [MIT License](LICENSE).
+Copyright (C) 2026 Junxi Wu
+
+PrintBridge is free software: you can redistribute it and modify it under the terms of the [GNU General Public License, version 3](LICENSE). It comes with no warranty. If you share it, changed or not, you must share its source code under the same license.
 
 The setup package also contains [SumatraPDF](https://github.com/sumatrapdfreader/sumatrapdf), a separate program under the GPLv3 with parts under other licenses. Its program is not part of this repository. Its license files and a notice saying where the source is are in [installer/sumatrapdf/](installer/sumatrapdf/), and the package installs them. If you publish a package, put that notice in the release description and attach SumatraPDF's source for the same version.

@@ -102,6 +102,7 @@
       <ComponentRef Id="Server" />
       <ComponentRef Id="Sumatra" />
       <ComponentRef Id="SumatraLicense" />
+      <ComponentRef Id="License" />
       <ComponentRef Id="Data" />
       <ComponentRef Id="LogonRight" />
       <ComponentRef Id="Remembered" />
@@ -122,6 +123,13 @@
       </Component>
       <Component Id="Sumatra" Guid="7AB09C86-7071-4780-B760-2839083BC284" Win64="yes">
         <File Id="SumatraExe" Source="$(var.SumatraExe)" Name="SumatraPDF.exe"
+              KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="License" Guid="C9B14E72-3A6F-4D08-B5E1-8F27A0D9C463" Win64="yes">
+        <File Id="LicenseFile" Source="$(sys.SOURCEFILEDIR)..\LICENSE" Name="LICENSE.txt"
               KeyPath="yes" />
       </Component>
     </DirectoryRef>

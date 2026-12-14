@@ -8,5 +8,7 @@ this folder.
 Source code for this version:
 https://github.com/sumatrapdfreader/sumatrapdf/tree/3.6.1rel
 
-PrintBridge itself is a separate program under the MIT License. It runs
-SumatraPDF to print documents.
+PrintBridge itself is a separate program, also under the GNU GPL version 3.
+It runs SumatraPDF to print documents. PrintBridge's license is in LICENSE.txt
+in the folder above, and its source code is at
+https://github.com/jw-x11/PrintBridge
