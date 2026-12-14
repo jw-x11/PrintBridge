@@ -11,6 +11,7 @@ SumatraPDF-*/
 # Local config, logs, spool
 *.log
 /spool/
+/dist/
 config.local.toml
 
 # Editors / OS
