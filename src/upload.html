@@ -117,8 +117,8 @@ function row(job) {
   // Kept together, so that the buttons of a row never split across lines.
   const actions = document.createElement("span");
   actions.className = "actions";
-  if (job.state === "held") actions.append(button("Release", job, "release"));
-  if (["held", "waiting", "printing"].includes(job.state)) {
+  if (job.state === "pending") actions.append(button("Release", job, "release"));
+  if (["pending", "waiting", "printing"].includes(job.state)) {
     actions.append(button("Cancel", job, "cancel"));
   }
   if (actions.hasChildNodes()) item.append(actions);
@@ -132,8 +132,8 @@ async function refresh() {
     shown = text;
     const { manual_release, jobs } = JSON.parse(text);
     for (const mode of modes) mode.checked = (mode.value === "manual") === manual_release;
-    const held = jobs.filter(job => job.state === "held").length;
-    jobsTab.textContent = held ? `Jobs (${held} held)` : "Jobs";
+    const pending = jobs.filter(job => job.state === "pending").length;
+    jobsTab.textContent = pending ? `Jobs (${pending} pending)` : "Jobs";
     empty.hidden = jobs.length > 0;
     list.replaceChildren(...jobs.map(row));
   } catch {

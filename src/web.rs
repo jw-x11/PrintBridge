@@ -70,7 +70,7 @@ async fn list_jobs(State(jobs): State<Arc<Jobs>>) -> Json<Overview> {
         name: job.name,
         state: match job.state {
             jobs::State::Held => "receiving",
-            jobs::State::AwaitingRelease => "held",
+            jobs::State::AwaitingRelease => "pending",
             jobs::State::Pending => "waiting",
             jobs::State::Processing => "printing",
             jobs::State::Canceled => "canceled",
@@ -170,7 +170,7 @@ async fn upload(State(jobs): State<Arc<Jobs>>, mut form: Multipart) -> Result<St
             .get(id)
             .is_some_and(|job| job.state == jobs::State::AwaitingRelease);
         Ok(if held {
-            "Held. Release it on the Jobs tab.".to_string()
+            "Pending. Release it on the Jobs tab.".to_string()
         } else {
             "Sent to the printer.".to_string()
         })
