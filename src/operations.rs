@@ -10,6 +10,8 @@ pub mod operation {
     pub const VALIDATE_JOB: u16 = 0x0004;
     pub const CREATE_JOB: u16 = 0x0005;
     pub const SEND_DOCUMENT: u16 = 0x0006;
+    pub const GET_JOB_ATTRIBUTES: u16 = 0x0009;
+    pub const GET_JOBS: u16 = 0x000A;
     pub const GET_PRINTER_ATTRIBUTES: u16 = 0x000B;
 }
 
@@ -48,6 +50,8 @@ pub fn handle(request: &Message, document: &[u8], service: Service) -> Message {
         operation::VALIDATE_JOB => validate_job(request, printer, uri),
         operation::CREATE_JOB => create_empty_job(request, service),
         operation::SEND_DOCUMENT => send_document(request, document, service),
+        operation::GET_JOB_ATTRIBUTES => get_job_attributes(request, service),
+        operation::GET_JOBS => get_jobs(request, service),
         _ => Err((status::OPERATION_NOT_SUPPORTED, "operation not supported")),
     });
     result.unwrap_or_else(|(code, reason)| error(request.version, request.request_id, code, reason))
@@ -58,13 +62,7 @@ type Failure = (u16, &'static str);
 
 fn get_printer_attributes(request: &Message, service: Service) -> Result<Message, Failure> {
     check_document_format(request)?;
-    let requested: Vec<&str> = operation_values(request, "requested-attributes")
-        .iter()
-        .filter_map(|value| match value {
-            Value::Keyword(name) => Some(name.as_str()),
-            _ => None,
-        })
-        .collect();
+    let requested = requested_attributes(request);
 
     let mut response = response(request.version, request.request_id, status::OK);
     response.groups.push(Group {
@@ -186,6 +184,88 @@ fn send_document(request: &Message, document: &[u8], service: Service) -> Result
     Ok(response)
 }
 
+fn get_job_attributes(request: &Message, service: Service) -> Result<Message, Failure> {
+    let id = job_id(request)?;
+    let job = service
+        .jobs
+        .get(id)
+        .ok_or((status::NOT_FOUND, "no such job"))?;
+    let mut response = response(request.version, request.request_id, status::OK);
+    response
+        .groups
+        .push(job_group(&job, &requested_attributes(request), service));
+    Ok(response)
+}
+
+/// Lists jobs: by default the unfinished ones, in the order they will print.
+fn get_jobs(request: &Message, service: Service) -> Result<Message, Failure> {
+    let which = match operation_values(request, "which-jobs") {
+        [] => "not-completed",
+        [Value::Keyword(which)] => which,
+        _ => "",
+    };
+    if !matches!(which, "completed" | "not-completed" | "all") {
+        return Err((status::ATTRIBUTES_NOT_SUPPORTED, "which-jobs not supported"));
+    }
+    let limit = match operation_values(request, "limit") {
+        [Value::Integer(limit)] => usize::try_from(*limit).unwrap_or(0),
+        _ => usize::MAX,
+    };
+    let only_user = match (
+        operation_values(request, "my-jobs"),
+        operation_values(request, "requesting-user-name"),
+    ) {
+        ([Value::Boolean(true)], [Value::Name(user)]) => Some(user),
+        _ => None,
+    };
+    let mut requested = requested_attributes(request);
+    if requested.is_empty() {
+        requested = vec!["job-id", "job-uri"];
+    }
+
+    let mut jobs = service.jobs.list();
+    jobs.retain(|job| {
+        only_user.is_none_or(|user| job.user == *user)
+            && (which == "all" || job.state.is_finished() == (which == "completed"))
+    });
+    // Finished jobs are listed newest first.
+    if which == "completed" {
+        jobs.reverse();
+    }
+
+    let mut response = response(request.version, request.request_id, status::OK);
+    response.groups.extend(
+        jobs.iter()
+            .take(limit)
+            .map(|job| job_group(job, &requested, service)),
+    );
+    Ok(response)
+}
+
+fn requested_attributes(request: &Message) -> Vec<&str> {
+    operation_values(request, "requested-attributes")
+        .iter()
+        .filter_map(|value| match value {
+            Value::Keyword(name) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A job group holding the requested attributes; all of them if none are named.
+fn job_group(job: &Job, requested: &[&str], service: Service) -> Group {
+    let all = requested.is_empty()
+        || requested
+            .iter()
+            .any(|name| matches!(*name, "all" | "job-description" | "job-template"));
+    let mut attributes = job_attributes(job, service);
+    attributes.retain(|attribute| all || requested.contains(&attribute.name.as_str()));
+    Group {
+        tag: group_tag::JOB,
+        attributes,
+    }
+}
+
 /// The job a request is about, from its `job-uri` or `job-id`.
 fn job_id(request: &Message) -> Result<i32, Failure> {
     let id = match operation_values(request, "job-uri") {
@@ -270,10 +350,7 @@ fn push_job(response: &mut Message, id: i32, service: Service) -> Result<(), Fai
         .jobs
         .get(id)
         .ok_or((status::NOT_FOUND, "no such job"))?;
-    response.groups.push(Group {
-        tag: group_tag::JOB,
-        attributes: job_attributes(&job, service),
-    });
+    response.groups.push(job_group(&job, &[], service));
     Ok(())
 }
 
@@ -793,6 +870,74 @@ pub mod tests {
         let extra = vec![attribute("job-id", Value::Integer(1))];
         let no_last = harness.send(&request(operation::SEND_DOCUMENT, extra), b"");
         assert_eq!(no_last.code, status::BAD_REQUEST);
+    }
+
+    /// The ids and attribute names of the jobs that Get-Jobs returns.
+    fn get_jobs(harness: &Harness, extra: Vec<Attribute>) -> Vec<(Value, usize)> {
+        let response = harness.send(&request(operation::GET_JOBS, extra), b"");
+        assert_eq!(response.code, status::OK);
+        response
+            .groups
+            .iter()
+            .filter(|group| group.tag == group_tag::JOB)
+            .map(|group| {
+                let id = group.get("job-id").unwrap().values[0].clone();
+                (id, group.attributes.len())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn get_jobs_lists_the_jobs_asked_for() {
+        let harness = Harness::new();
+        for _ in 0..2 {
+            harness.send(&request(operation::CREATE_JOB, Vec::new()), b"");
+        }
+        harness.jobs.cancel(1).unwrap();
+        let which = |which: &str| vec![attribute("which-jobs", Value::Keyword(which.into()))];
+
+        // By default only unfinished jobs, with their id and address.
+        assert_eq!(get_jobs(&harness, Vec::new()), [(Value::Integer(2), 2)]);
+        assert_eq!(
+            get_jobs(&harness, which("completed")),
+            [(Value::Integer(1), 2)]
+        );
+        assert_eq!(get_jobs(&harness, which("all")).len(), 2);
+
+        let mut limited = which("all");
+        limited.push(attribute("limit", Value::Integer(1)));
+        assert_eq!(get_jobs(&harness, limited).len(), 1);
+
+        let mine = vec![
+            attribute("my-jobs", Value::Boolean(true)),
+            attribute("requesting-user-name", Value::Name("someone else".into())),
+        ];
+        assert!(get_jobs(&harness, mine).is_empty());
+
+        let bad = harness.send(&request(operation::GET_JOBS, which("held")), b"");
+        assert_eq!(bad.code, status::ATTRIBUTES_NOT_SUPPORTED);
+    }
+
+    #[test]
+    fn get_job_attributes_by_id_or_uri() {
+        let harness = Harness::new();
+        harness.send(&request(operation::CREATE_JOB, Vec::new()), b"");
+        for target in [
+            attribute("job-id", Value::Integer(1)),
+            attribute("job-uri", Value::Uri(format!("{URI}/1"))),
+        ] {
+            let request = request(operation::GET_JOB_ATTRIBUTES, vec![target]);
+            let response = harness.send(&request, b"");
+            assert_eq!(response.code, status::OK);
+            assert_eq!(job_value(&response, "job-state"), Value::Enum(4));
+            assert_eq!(
+                job_value(&response, "job-name"),
+                Value::Name("Untitled".into())
+            );
+        }
+        let extra = vec![attribute("job-id", Value::Integer(5))];
+        let missing = harness.send(&request(operation::GET_JOB_ATTRIBUTES, extra), b"");
+        assert_eq!(missing.code, status::NOT_FOUND);
     }
 
     #[test]

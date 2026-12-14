@@ -176,6 +176,8 @@ impl Printer {
                     Enum(0x0004),
                     Enum(0x0005),
                     Enum(0x0006),
+                    Enum(0x0009),
+                    Enum(0x000A),
                     Enum(0x000B),
                 ],
             ),
@@ -198,6 +200,10 @@ impl Printer {
                     .collect(),
             ),
             one("compression-supported", Keyword("none".into())),
+            many(
+                "which-jobs-supported",
+                keywords(&["completed", "not-completed", "all"]),
+            ),
             one("pdl-override-supported", Keyword("attempted".into())),
             one("multiple-document-jobs-supported", Boolean(false)),
             one(
