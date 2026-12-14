@@ -36,6 +36,13 @@ impl State {
     pub fn is_finished(self) -> bool {
         matches!(self, Self::Canceled | Self::Aborted | Self::Completed)
     }
+
+    /// Whether IPP clients are told there is nothing left to wait for. A held
+    /// job counts: a phone sends nothing more until its last job is done, so it
+    /// is told the job is done once the server has it.
+    pub fn is_done_for_clients(self) -> bool {
+        self.is_finished() || self == Self::AwaitingRelease
+    }
 }
 
 /// The format and file extension of a document, judged by its first bytes.
@@ -313,10 +320,14 @@ impl Jobs {
         self.lock().jobs.clone()
     }
 
-    /// Whether a job is printing, and how many are not finished.
+    /// Whether a job is printing, and how many clients should see as waiting.
     pub fn activity(&self) -> (bool, i32) {
         let inner = self.lock();
-        let unfinished = inner.jobs.iter().filter(|j| !j.state.is_finished()).count();
+        let unfinished = inner
+            .jobs
+            .iter()
+            .filter(|job| !job.state.is_done_for_clients())
+            .count();
         (
             inner.printing.is_some(),
             i32::try_from(unfinished).unwrap_or(i32::MAX),

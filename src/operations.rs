@@ -237,7 +237,7 @@ fn get_jobs(request: &Message, service: Service) -> Result<Message, Failure> {
     let mut jobs = service.jobs.list();
     jobs.retain(|job| {
         only_user.is_none_or(|user| job.user == *user)
-            && (which == "all" || job.state.is_finished() == (which == "completed"))
+            && (which == "all" || job.state.is_done_for_clients() == (which == "completed"))
     });
     // Finished jobs are listed newest first.
     if which == "completed" {
@@ -369,7 +369,8 @@ fn push_job(response: &mut Message, id: i32, service: Service) -> Result<(), Fai
 fn job_attributes(job: &Job, service: Service) -> Vec<Attribute> {
     let (state, reason) = match job.state {
         State::Held => (4, "job-incoming"),
-        State::AwaitingRelease => (4, "job-hold-until-specified"),
+        // See `State::is_done_for_clients`.
+        State::AwaitingRelease => (9, "job-completed-successfully"),
         State::Pending => (3, "none"),
         State::Processing => (5, "job-printing"),
         State::Canceled => (7, "job-canceled-by-user"),
@@ -387,7 +388,13 @@ fn job_attributes(job: &Job, service: Service) -> Vec<Attribute> {
         attribute("job-state-reasons", Value::Keyword(reason.into())),
         attribute("time-at-creation", Value::Integer(job.created)),
         attribute("time-at-processing", time(job.processing)),
-        attribute("time-at-completed", time(job.completed)),
+        attribute(
+            "time-at-completed",
+            time(
+                job.completed
+                    .or_else(|| (job.state == State::AwaitingRelease).then_some(job.created)),
+            ),
+        ),
         attribute(
             "job-printer-up-time",
             Value::Integer(service.jobs.up_time()),
@@ -941,6 +948,26 @@ pub mod tests {
         let extra = vec![attribute("job-id", Value::Integer(5))];
         let missing = harness.send(&request(operation::GET_JOB_ATTRIBUTES, extra), b"");
         assert_eq!(missing.code, status::NOT_FOUND);
+    }
+
+    #[test]
+    fn a_held_job_looks_done_to_the_client() {
+        let harness = Harness::new();
+        harness.jobs.set_manual_release(true).unwrap();
+        for id in [1, 2] {
+            let sent = harness.send(&request(operation::PRINT_JOB, Vec::new()), b"%PDF-1.7");
+            assert_eq!(job_value(&sent, "job-state"), Value::Enum(9));
+            assert!(matches!(
+                job_value(&sent, "time-at-completed"),
+                Value::Integer(_)
+            ));
+            // It is still waiting on the server.
+            assert_eq!(harness.jobs.get(id).unwrap().state, State::AwaitingRelease);
+        }
+        assert_eq!(harness.jobs.activity(), (false, 0));
+        assert!(get_jobs(&harness, Vec::new()).is_empty());
+        let which = vec![attribute("which-jobs", Value::Keyword("completed".into()))];
+        assert_eq!(get_jobs(&harness, which).len(), 2);
     }
 
     #[test]
