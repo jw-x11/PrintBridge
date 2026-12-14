@@ -1,10 +1,12 @@
 //! The HTTP side of IPP: requests are POSTed to `/ipp/print` (RFC 8010).
 
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use axum::Router;
 use axum::body::Bytes;
+use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -12,25 +14,38 @@ use tokio::net::TcpListener;
 
 use crate::ipp;
 use crate::operations::{self, status};
+use crate::printer::Printer;
 
 const CONTENT_TYPE: &str = "application/ipp";
 
 /// Serves IPP on every IPv4 interface until the process is stopped.
-pub async fn serve(port: u16) -> Result<()> {
+pub async fn serve(port: u16, printer: Printer) -> Result<()> {
     let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
     let listener = TcpListener::bind(address)
         .await
         .with_context(|| format!("cannot listen on port {port}"))?;
     println!("IPP server listening on port {port}");
-    axum::serve(listener, router()).await?;
+    let server = Server { printer, port };
+    axum::serve(listener, router(server)).await?;
     Ok(())
 }
 
-fn router() -> Router {
-    Router::new().route("/ipp/print", post(ipp_request))
+struct Server {
+    printer: Printer,
+    port: u16,
 }
 
-async fn ipp_request(headers: HeaderMap, body: Bytes) -> Response {
+fn router(server: Server) -> Router {
+    Router::new()
+        .route("/ipp/print", post(ipp_request))
+        .with_state(Arc::new(server))
+}
+
+async fn ipp_request(
+    State(server): State<Arc<Server>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     let is_ipp = headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -46,7 +61,13 @@ async fn ipp_request(headers: HeaderMap, body: Bytes) -> Response {
                 "IPP operation {:#06x}, request {}",
                 request.code, request.request_id
             );
-            operations::handle(&request)
+            // Answer with the address the client used to reach us.
+            let host = headers
+                .get(header::HOST)
+                .and_then(|value| value.to_str().ok())
+                .map_or_else(|| format!("localhost:{}", server.port), str::to_string);
+            let uri = format!("ipp://{host}/ipp/print");
+            operations::handle(&request, &server.printer, &uri)
         }
         Err(problem) => {
             eprintln!("bad IPP request: {problem:#}");

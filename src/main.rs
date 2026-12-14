@@ -1,6 +1,7 @@
 mod config;
 mod ipp;
 mod operations;
+mod printer;
 mod server;
 
 use std::env;
@@ -9,6 +10,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 use crate::config::Config;
+use crate::printer::Printer;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -29,7 +31,10 @@ async fn main() -> Result<()> {
     if !config.sumatra_path.is_file() {
         eprintln!("warning: SumatraPDF was not found at that path; printing will not work");
     }
-    server::serve(config.ipp_port).await
+    // The PC's name keeps two servers on one network from sharing a UUID.
+    let host = env::var("COMPUTERNAME").unwrap_or_default();
+    let printer = Printer::new(&format!("{}.{host}", config.service_name));
+    server::serve(config.ipp_port, printer).await
 }
 
 /// `--config <file>` if given; otherwise the first config file found next to

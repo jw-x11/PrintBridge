@@ -9,3 +9,4 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "toki
 serde = { version = "1.0.230", features = ["derive"] }
 tokio = { version = "1", default-features = false, features = ["macros", "net", "rt-multi-thread"] }
 toml = "1.2.3"
+uuid = { version = "1", features = ["v5"] }
