@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use uuid::Uuid;
 
-use crate::ipp::{Attribute, Value, value_tag};
+use crate::ipp::{Attribute, Group, Value, value_tag};
 
 /// Name shown to clients.
 const NAME: &str = "PC Print Server";
@@ -80,6 +80,42 @@ impl Printer {
             .collect()
     }
 
+    /// The settings in a job's attribute group that this printer cannot honour,
+    /// as they go in a response's unsupported group. A setting with a bad value
+    /// is returned as sent; an unknown one gets the `unsupported` value.
+    pub fn unsupported(&self, uri: &str, job: &Group) -> Vec<Attribute> {
+        // Checked against what Get-Printer-Attributes advertises, so the two
+        // cannot disagree.
+        let printer = self.all_attributes(uri);
+        let find = |name: &str| {
+            printer
+                .iter()
+                .find(|attribute| attribute.name == name)
+                .map_or(&[][..], |attribute| attribute.values.as_slice())
+        };
+        let settings = find("job-creation-attributes-supported");
+
+        job.attributes
+            .iter()
+            .filter_map(|setting| {
+                let name = setting.name.as_str();
+                if !settings.contains(&Value::Keyword(name.into())) {
+                    return Some(one(name, Value::OutOfBand(value_tag::UNSUPPORTED)));
+                }
+                let supported = setting.values.iter().all(|value| match value {
+                    Value::Collection(members) if name == "media-col" => {
+                        members.iter().all(|member| {
+                            let allowed = find(&format!("{}-supported", member.name));
+                            member.values.iter().all(|value| allows(allowed, value))
+                        })
+                    }
+                    _ => allows(find(&format!("{name}-supported")), value),
+                });
+                (!supported).then(|| setting.clone())
+            })
+            .collect()
+    }
+
     /// Color, duplex, paper sizes and resolution are placeholders until the
     /// real printer's abilities are known.
     fn all_attributes(&self, uri: &str) -> Vec<Attribute> {
@@ -121,7 +157,7 @@ impl Printer {
             one("printer-up-time", Integer(up_time)),
             // Protocol support. Add each operation here when it is built.
             many("ipp-versions-supported", keywords(&["1.1", "2.0"])),
-            one("operations-supported", Enum(0x000B)),
+            many("operations-supported", vec![Enum(0x0004), Enum(0x000B)]),
             one("charset-configured", Charset("utf-8".into())),
             one("charset-supported", Charset("utf-8".into())),
             one("natural-language-configured", NaturalLanguage("en".into())),
@@ -216,6 +252,21 @@ impl Printer {
             one("uri-scheme-supported", UriScheme("ipp".into())),
         ]
     }
+}
+
+/// Whether `value` is one of the `supported` values or inside their range.
+fn allows(supported: &[Value], value: &Value) -> bool {
+    supported.iter().any(|allowed| match (allowed, value) {
+        (Value::Range { lower, upper }, Value::Integer(number)) => {
+            (lower..=upper).contains(&number)
+        }
+        // Collection members may come in any order.
+        (Value::Collection(expected), Value::Collection(members)) => {
+            expected.len() == members.len()
+                && expected.iter().all(|member| members.contains(member))
+        }
+        _ => allowed == value,
+    })
 }
 
 fn is_job_template(name: &str) -> bool {
