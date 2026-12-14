@@ -25,6 +25,12 @@ pub struct Config {
     /// Folder for received documents. A relative path is relative to the config
     /// file.
     pub spool_dir: PathBuf,
+    /// Save documents without printing them.
+    pub dry_run: bool,
+    /// Whether the printer can print in color.
+    pub color: bool,
+    /// Whether the printer can print on both sides by itself.
+    pub duplex: bool,
 }
 
 impl Default for Config {
@@ -36,6 +42,9 @@ impl Default for Config {
             service_name: "PcPrintServer".into(),
             sumatra_path: "SumatraPDF-3.6.1-64/SumatraPDF-3.6.1-64.exe".into(),
             spool_dir: "spool".into(),
+            dry_run: false,
+            color: true,
+            duplex: false,
         }
     }
 }

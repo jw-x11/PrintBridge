@@ -5,6 +5,10 @@
 # Leave empty to use the Windows default printer.
 printer_name = ""
 
+# What the printer can do. Print dialogs offer only what is allowed here.
+color = true
+duplex = false
+
 # IPP server port (AirPrint / Mopria). 631 is the standard.
 ipp_port = 631
 
@@ -17,6 +21,9 @@ service_name = "PcPrintServer"
 # SumatraPDF executable. A relative path is relative to this file.
 sumatra_path = "SumatraPDF-3.6.1-64/SumatraPDF-3.6.1-64.exe"
 
-# Folder where received documents are saved. A relative path is relative to
-# this file. Files stay there until you delete them.
+# Folder where received documents are kept until printed. A relative path is
+# relative to this file.
 spool_dir = "spool"
+
+# true saves documents in the spool folder and prints nothing. For testing.
+dry_run = false

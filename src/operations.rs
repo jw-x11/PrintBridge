@@ -404,10 +404,12 @@ fn document_type(request: &Message, document: &[u8]) -> Result<&'static str, Fai
         ("application/pdf", "pdf")
     } else if document.starts_with(&[0xFF, 0xD8, 0xFF]) {
         ("image/jpeg", "jpg")
+    } else if document.starts_with(b"\x89PNG\r\n\x1a\n") {
+        ("image/png", "png")
     } else {
         return Err((
             status::DOCUMENT_FORMAT_NOT_SUPPORTED,
-            "document is not a PDF or JPEG",
+            "document is not a PDF, JPEG or PNG",
         ));
     };
     match operation_values(request, "document-format") {
@@ -613,6 +615,7 @@ pub mod tests {
         for (format, document, file) in [
             ("application/pdf", &b"%PDF-1.7"[..], "job-1.pdf"),
             ("application/octet-stream", jpeg, "job-1.jpg"),
+            ("image/png", b"\x89PNG\r\n\x1a\n", "job-1.png"),
         ] {
             let (response, files) = print(format, document, Vec::new(), false);
             assert_eq!(response.code, status::OK);
@@ -965,6 +968,21 @@ pub mod tests {
         assert_eq!(cancel(1), status::NOT_POSSIBLE);
         assert_eq!(cancel(2), status::NOT_FOUND);
         assert!(harness.files().is_empty());
+    }
+
+    #[test]
+    fn a_printer_that_can_duplex_accepts_two_sided_jobs() {
+        let mut harness = Harness::new();
+        harness.printer.duplex = true;
+        let mut job = request(operation::VALIDATE_JOB, Vec::new());
+        job.groups.push(Group {
+            tag: group_tag::JOB,
+            attributes: vec![attribute(
+                "sides",
+                Value::Keyword("two-sided-long-edge".into()),
+            )],
+        });
+        assert_eq!(harness.send(&job, b"").code, status::OK);
     }
 
     #[test]

@@ -12,8 +12,12 @@ const NAME: &str = "PC Print Server";
 
 /// Formats the server accepts. `application/octet-stream` asks the server to
 /// work the type out from the data.
-pub const DOCUMENT_FORMATS: [&str; 3] =
-    ["application/octet-stream", "application/pdf", "image/jpeg"];
+pub const DOCUMENT_FORMATS: [&str; 4] = [
+    "application/octet-stream",
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+];
 
 /// Paper sizes as PWG 5101.1 names, with width and height in hundredths of a
 /// millimetre. The first is the default.
@@ -55,6 +59,8 @@ pub type Activity = (bool, i32);
 pub struct Printer {
     pub uuid: Uuid,
     pub started: Instant,
+    pub color: bool,
+    pub duplex: bool,
 }
 
 impl Printer {
@@ -63,6 +69,8 @@ impl Printer {
         Self {
             uuid: Uuid::new_v5(&Uuid::NAMESPACE_DNS, identity.as_bytes()),
             started: Instant::now(),
+            color: true,
+            duplex: false,
         }
     }
 
@@ -128,8 +136,8 @@ impl Printer {
             .collect()
     }
 
-    /// Color, duplex, paper sizes and resolution are placeholders until the
-    /// real printer's abilities are known.
+    /// Paper sizes and resolution are placeholders until the real printer's
+    /// abilities are known.
     fn all_attributes(&self, uri: &str, (printing, queued): Activity) -> Vec<Attribute> {
         use Value::{
             Boolean, Charset, Enum, Integer, Keyword, MimeMediaType, Name, NaturalLanguage, Text,
@@ -232,14 +240,25 @@ impl Printer {
                     upper: 99,
                 },
             ),
-            one("color-supported", Boolean(true)),
+            one("color-supported", Boolean(self.color)),
             one("print-color-mode-default", Keyword("auto".into())),
             many(
                 "print-color-mode-supported",
-                keywords(&["auto", "color", "monochrome"]),
+                keywords(if self.color {
+                    &["auto", "color", "monochrome"]
+                } else {
+                    &["auto", "monochrome"]
+                }),
             ),
             one("sides-default", Keyword("one-sided".into())),
-            one("sides-supported", Keyword("one-sided".into())),
+            many(
+                "sides-supported",
+                keywords(if self.duplex {
+                    &["one-sided", "two-sided-long-edge", "two-sided-short-edge"]
+                } else {
+                    &["one-sided"]
+                }),
+            ),
             one(
                 "orientation-requested-default",
                 Value::OutOfBand(value_tag::NO_VALUE),

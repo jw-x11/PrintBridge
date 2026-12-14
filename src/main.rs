@@ -43,9 +43,21 @@ async fn main() -> Result<()> {
     let spool = Spool::open(&config.spool_dir)?;
     // The PC's name keeps two servers on one network from sharing a UUID.
     let host = env::var("COMPUTERNAME").unwrap_or_default();
-    let printer = Printer::new(&format!("{}.{host}", config.service_name));
-    let (jobs, queue) = Jobs::new(spool, printer.started, true);
-    tokio::spawn(jobs::work(jobs.clone(), queue, Backend::Save));
+    let mut printer = Printer::new(&format!("{}.{host}", config.service_name));
+    printer.color = config.color;
+    printer.duplex = config.duplex;
+    let backend = if config.dry_run {
+        println!("Dry run: documents are saved, not printed");
+        Backend::Save
+    } else {
+        Backend::Sumatra {
+            program: config.sumatra_path.clone(),
+            printer: config.printer_name.clone(),
+        }
+    };
+    // Without printing, the saved document is the only result.
+    let (jobs, queue) = Jobs::new(spool, printer.started, config.dry_run);
+    tokio::spawn(jobs::work(jobs.clone(), queue, backend));
     // Phones cannot find the printer without this, but it can still be used by
     // address, so failing here does not stop the server.
     let _advertiser = Advertiser::start(&Announcement {
@@ -53,8 +65,8 @@ async fn main() -> Result<()> {
         computer: host,
         port: config.ipp_port,
         uuid: printer.uuid.to_string(),
-        color: true,
-        duplex: false,
+        color: config.color,
+        duplex: config.duplex,
     })
     .inspect_err(|problem| eprintln!("warning: not announced on the network: {problem:#}"))
     .ok();
