@@ -4,8 +4,10 @@
 //! operation in a request, the status in a response), request id, attribute
 //! groups, an end tag, then any document data.
 
+mod encode;
 mod parse;
 
+pub use encode::encode;
 pub use parse::parse;
 
 /// Delimiter tags, which start an attribute group or end the attributes.
