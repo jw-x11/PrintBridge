@@ -5,25 +5,62 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PC Print Server</title>
 <style>
-  :root { color-scheme: light dark; }
-  body { font: 16px/1.5 system-ui, sans-serif; max-width: 30rem; margin: 0 auto; padding: 1.25rem; }
-  h1 { font-size: 1.4rem; }
-  [role=tablist] { display: flex; border-bottom: 1px solid #8884; }
-  [role=tab] { background: none; border: 0; border-bottom: 3px solid transparent; color: inherit; }
-  [role=tab][aria-selected=true] { border-bottom-color: currentColor; font-weight: 600; }
-  label { display: block; margin: .9rem 0; }
-  input[type=file] { display: block; width: 100%; margin-top: .3rem; }
-  input[type=number] { width: 4.5rem; font: inherit; }
-  input[type=text] { display: block; box-sizing: border-box; width: 100%; font: inherit; margin-top: .3rem; }
-  select { display: block; width: 100%; font: inherit; margin-top: .3rem; }
-  button { font: inherit; width: 100%; padding: .7rem; }
-  ul { list-style: none; padding: 0; }
-  li { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; padding: .5rem 0; border-bottom: 1px solid #8884; }
-  li span:first-child { overflow-wrap: anywhere; margin-right: auto; }
-  li button { width: auto; padding: .3rem .8rem; }
-  li .actions { display: flex; gap: .5rem; }
-  fieldset { border: 1px solid #8884; border-radius: .5rem; padding: .25rem .9rem; margin: 1rem 0; }
-  fieldset label { margin: .5rem 0; }
+  :root {
+    color-scheme: light dark;
+    --page: #f3f4f6; --card: #fff; --text: #1c1e21; --muted: #5f6673; --line: #d8dbe0;
+    --accent: #1f5fd0; --on-accent: #fff; --good: #1c7c3c; --bad: #c0312b; --hold: #96610a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #111214; --card: #1b1d21; --text: #e8e9ec; --muted: #9aa1ad; --line: #353942;
+      --accent: #7aa7ff; --on-accent: #0b1730; --good: #6fd08c; --bad: #ff8a84; --hold: #e5b25d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.45 system-ui, sans-serif; background: var(--page); color: var(--text); max-width: 30rem; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.25rem; margin: .25rem 0 1rem; }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  button, input, select { font: inherit; color: inherit; }
+  button { min-height: 2.75rem; padding: .5rem .9rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--card); cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  #send { width: 100%; margin-top: 1.25rem; background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+
+  [role=tablist] { display: flex; gap: .25rem; padding: .25rem; margin-bottom: 1rem; border: 1px solid var(--line); border-radius: .8rem; }
+  [role=tab] { flex: 1; border: 0; background: none; color: var(--muted); }
+  [role=tab][aria-selected=true] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px #0003; }
+
+  #print, fieldset, li { background: var(--card); border: 1px solid var(--line); border-radius: .8rem; }
+  #print { padding: 1rem; }
+  label { display: block; margin-top: .9rem; color: var(--muted); font-size: .875rem; }
+  label:first-child { margin-top: 0; }
+  input:not([type=checkbox], [type=radio]), select { display: block; width: 100%; min-height: 2.75rem; margin-top: .3rem; padding: .5rem .65rem; font-size: 1rem; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: .6rem; }
+  input:disabled { opacity: .55; }
+  input[type=file] { border-style: dashed; }
+  input[type=file]::file-selector-button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; margin-right: .75rem; cursor: pointer; }
+  .pair { display: grid; grid-template-columns: 6rem 1fr; gap: .75rem; margin-top: .9rem; }
+  .pair label { margin-top: 0; }
+  label.check, fieldset label { display: flex; align-items: center; gap: .6rem; color: var(--text); font-size: 1rem; }
+  label.check { margin-top: 1rem; }
+  input[type=checkbox], input[type=radio] { width: 1.15rem; height: 1.15rem; flex: none; margin: 0; accent-color: var(--accent); }
+
+  fieldset { margin: 0 0 1rem; padding: .25rem 1rem .75rem; }
+  legend { font-weight: 600; font-size: .875rem; padding: 0 .3rem; }
+  fieldset label { margin: .6rem 0 0; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .6rem; padding: .7rem .9rem; margin-bottom: .5rem; }
+  li .name { margin-right: auto; min-width: 0; overflow-wrap: anywhere; }
+  li .state { font-size: .8rem; font-weight: 600; padding: .1rem .6rem; border: 1px solid; border-radius: 1rem; color: var(--muted); }
+  li .state[data-state=done] { color: var(--good); }
+  li .state[data-state=failed] { color: var(--bad); }
+  li .state[data-state=pending] { color: var(--hold); }
+  li .state[data-state=waiting], li .state[data-state=printing] { color: var(--accent); }
+  li .actions { display: flex; gap: .5rem; width: 100%; justify-content: flex-end; }
+  li button { min-height: 2.25rem; padding: .25rem .9rem; }
+  #empty { color: var(--muted); text-align: center; padding: 1.5rem 0; }
+  #message { text-align: center; }
+  #message:empty { margin: 0; }
 </style>
 </head>
 <body>
@@ -37,17 +74,19 @@
   <label>PDF or photo
     <input type="file" name="file" accept="application/pdf,image/jpeg,image/png" required>
   </label>
-  <label>Copies <input type="number" name="copies" value="1" min="1" max="99" required></label>
   <label>Pages
     <input type="text" name="pages" placeholder="All, or for example 1-3, 5" inputmode="text" autocomplete="off">
   </label>
-  <label>Size
-    <select name="scale">
-      <option value="fit">Fit to page</option>
-      <option value="shrink">Shrink only if too big</option>
-      <option value="actual">Actual size</option>
-    </select>
-  </label>
+  <div class="pair">
+    <label>Copies <input type="number" name="copies" value="1" min="1" max="99" inputmode="numeric" required></label>
+    <label>Size
+      <select name="scale">
+        <option value="fit">Fit to page</option>
+        <option value="shrink">Shrink only if too big</option>
+        <option value="actual">Actual size</option>
+      </select>
+    </label>
+  </div>
   <label id="sides" hidden>Sides
     <select name="sides">
       <option value="one-sided">One side</option>
@@ -55,7 +94,7 @@
       <option value="two-sided-short-edge">Both sides, flip on short edge</option>
     </select>
   </label>
-  <label><input type="checkbox" name="monochrome"> Black and white</label>
+  <label class="check"><input type="checkbox" name="monochrome"> Black and white</label>
   <button id="send">Print</button>
 </form>
 </section>
@@ -128,9 +167,11 @@ function button(label, job, action) {
 function row(job) {
   const item = document.createElement("li");
   // textContent, because file names are whatever the sender chose.
-  for (const text of [job.name, job.state]) {
+  for (const [kind, text] of [["name", job.name], ["state", job.state]]) {
     const part = document.createElement("span");
+    part.className = kind;
     part.textContent = text;
+    if (kind === "state") part.dataset.state = text;
     item.append(part);
   }
   // Kept together, so that the buttons of a row never split across lines.
