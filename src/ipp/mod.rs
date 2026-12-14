@@ -4,6 +4,10 @@
 //! operation in a request, the status in a response), request id, attribute
 //! groups, an end tag, then any document data.
 
+// The codec covers the whole format, including tags and types the server does
+// not use yet.
+#![allow(dead_code)]
+
 mod encode;
 mod parse;
 

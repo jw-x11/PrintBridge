@@ -1,7 +1,7 @@
 mod config;
-// Unused until the IPP server is built.
-#[allow(dead_code, unused_imports)]
 mod ipp;
+mod operations;
+mod server;
 
 use std::env;
 use std::path::PathBuf;
@@ -10,7 +10,8 @@ use anyhow::{Context, Result, bail};
 
 use crate::config::Config;
 
-fn main() -> Result<()> {
+#[tokio::main]
+async fn main() -> Result<()> {
     let path = config_path()?;
     let config = Config::load(&path)?;
 
@@ -28,7 +29,7 @@ fn main() -> Result<()> {
     if !config.sumatra_path.is_file() {
         eprintln!("warning: SumatraPDF was not found at that path; printing will not work");
     }
-    Ok(())
+    server::serve(config.ipp_port).await
 }
 
 /// `--config <file>` if given; otherwise the first config file found next to

@@ -5,5 +5,7 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1.0.105"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 serde = { version = "1.0.230", features = ["derive"] }
+tokio = { version = "1", default-features = false, features = ["macros", "net", "rt-multi-thread"] }
 toml = "1.2.3"
