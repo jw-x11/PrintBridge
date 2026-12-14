@@ -1,0 +1,20 @@
+# Rust build output
+/target/
+**/*.rs.bk
+*.pdb
+
+# Bundled runtime binaries (download separately; see SETUP_AND_PROGRESS.md)
+pdfium.dll
+SumatraPDF*.exe
+SumatraPDF-*/
+
+# Local config, logs, spool
+*.log
+/spool/
+config.local.toml
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini

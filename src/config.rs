@@ -1,0 +1,121 @@
+//! Settings read from a TOML file.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
+
+/// File names looked for in each search folder, highest priority first.
+const FILE_NAMES: [&str; 2] = ["config.local.toml", "config.toml"];
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// Windows printer to print to. Empty means the Windows default printer.
+    pub printer_name: String,
+    /// TCP port for the IPP server (AirPrint / Mopria).
+    pub ipp_port: u16,
+    /// TCP port for the web upload page.
+    pub web_port: u16,
+    /// Name the Windows service is registered under.
+    pub service_name: String,
+    /// SumatraPDF executable. A relative path is relative to the config file.
+    pub sumatra_path: PathBuf,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            printer_name: String::new(),
+            ipp_port: 631,
+            web_port: 8080,
+            service_name: "PcPrintServer".into(),
+            sumatra_path: "SumatraPDF-3.6.1-64/SumatraPDF-3.6.1-64.exe".into(),
+        }
+    }
+}
+
+impl Config {
+    /// Reads and checks the config file at `path`.
+    pub fn load(path: &Path) -> Result<Self> {
+        let text = fs::read_to_string(path)
+            .with_context(|| format!("cannot read config file {}", path.display()))?;
+        let dir = path.parent().unwrap_or(Path::new("."));
+        Self::parse(&text, dir).with_context(|| format!("bad config file {}", path.display()))
+    }
+
+    fn parse(text: &str, dir: &Path) -> Result<Self> {
+        let mut config: Self = toml::from_str(text)?;
+        config.validate()?;
+        // `join` keeps `sumatra_path` unchanged when it is already absolute.
+        config.sumatra_path = dir.join(&config.sumatra_path);
+        Ok(config)
+    }
+
+    fn validate(&self) -> Result<()> {
+        if self.ipp_port == 0 || self.web_port == 0 {
+            bail!("ports must be between 1 and 65535");
+        }
+        if self.ipp_port == self.web_port {
+            bail!("ipp_port and web_port must be different");
+        }
+        if self.service_name.trim().is_empty() || self.service_name.contains(['/', '\\']) {
+            bail!("service_name must not be empty or contain slashes");
+        }
+        Ok(())
+    }
+}
+
+/// Returns the first config file found in `dirs`, searched in order.
+pub fn find(dirs: &[PathBuf]) -> Option<PathBuf> {
+    dirs.iter()
+        .flat_map(|dir| FILE_NAMES.iter().map(move |name| dir.join(name)))
+        .find(|path| path.is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &str) -> Result<Config> {
+        Config::parse(text, Path::new("base"))
+    }
+
+    #[test]
+    fn empty_file_gives_defaults() {
+        let config = parse("").unwrap();
+        assert_eq!(config.printer_name, "");
+        assert_eq!((config.ipp_port, config.web_port), (631, 8080));
+        assert_eq!(config.service_name, "PcPrintServer");
+        assert!(config.sumatra_path.starts_with("base"));
+    }
+
+    #[test]
+    fn shipped_config_matches_defaults() {
+        let shipped = parse(include_str!("../config.toml")).unwrap();
+        assert_eq!(shipped, parse("").unwrap());
+    }
+
+    #[test]
+    fn values_override_defaults() {
+        let config = parse("printer_name = \"HP LaserJet\"\nweb_port = 9000").unwrap();
+        assert_eq!(config.printer_name, "HP LaserJet");
+        assert_eq!(config.web_port, 9000);
+        assert_eq!(config.ipp_port, 631);
+    }
+
+    #[test]
+    fn rejects_bad_values() {
+        for text in [
+            "ipp_port = 0",
+            "web_port = 631",
+            "ipp_port = 70000",
+            "service_name = \" \"",
+            "service_name = 'a\\b'",
+            "printer = \"typo\"",
+        ] {
+            assert!(parse(text).is_err(), "accepted: {text}");
+        }
+    }
+}

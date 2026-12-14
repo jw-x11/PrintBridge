@@ -1,0 +1,50 @@
+mod config;
+
+use std::env;
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+
+use crate::config::Config;
+
+fn main() -> Result<()> {
+    let path = config_path()?;
+    let config = Config::load(&path)?;
+
+    let printer = if config.printer_name.is_empty() {
+        "(Windows default)"
+    } else {
+        &config.printer_name
+    };
+    println!("Config file:  {}", path.display());
+    println!("Printer:      {printer}");
+    println!("IPP port:     {}", config.ipp_port);
+    println!("Web port:     {}", config.web_port);
+    println!("Service name: {}", config.service_name);
+    println!("SumatraPDF:   {}", config.sumatra_path.display());
+    if !config.sumatra_path.is_file() {
+        eprintln!("warning: SumatraPDF was not found at that path; printing will not work");
+    }
+    Ok(())
+}
+
+/// `--config <file>` if given; otherwise the first config file found next to
+/// the exe, then in the current folder.
+fn config_path() -> Result<PathBuf> {
+    let mut args = env::args_os().skip(1);
+    if let Some(arg) = args.next() {
+        if arg != "--config" {
+            bail!("usage: pc_print_server [--config <file>]");
+        }
+        let path = args.next().context("--config needs a file path")?;
+        return Ok(std::path::absolute(path)?);
+    }
+
+    // The exe folder comes first because a service starts in System32.
+    let mut dirs = Vec::new();
+    if let Some(dir) = env::current_exe()?.parent() {
+        dirs.push(dir.to_path_buf());
+    }
+    dirs.push(env::current_dir()?);
+    config::find(&dirs).context("no config.toml found next to the exe or in the current folder")
+}

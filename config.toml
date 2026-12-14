@@ -1,0 +1,18 @@
+# PC Print Server settings.
+# For settings only for this PC, copy this file to config.local.toml (not tracked by git).
+
+# Windows printer to print to, spelled as in `Get-Printer`.
+# Leave empty to use the Windows default printer.
+printer_name = ""
+
+# IPP server port (AirPrint / Mopria). 631 is the standard.
+ipp_port = 631
+
+# Web upload page port.
+web_port = 8080
+
+# Name the Windows service is registered under.
+service_name = "PcPrintServer"
+
+# SumatraPDF executable. A relative path is relative to this file.
+sumatra_path = "SumatraPDF-3.6.1-64/SumatraPDF-3.6.1-64.exe"
