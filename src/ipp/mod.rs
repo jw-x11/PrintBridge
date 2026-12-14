@@ -4,6 +4,10 @@
 //! operation in a request, the status in a response), request id, attribute
 //! groups, an end tag, then any document data.
 
+mod parse;
+
+pub use parse::parse;
+
 /// Delimiter tags, which start an attribute group or end the attributes.
 pub mod group_tag {
     pub const OPERATION: u8 = 0x01;

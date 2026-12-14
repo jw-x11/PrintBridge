@@ -1,6 +1,6 @@
 mod config;
 // Unused until the IPP server is built.
-#[allow(dead_code)]
+#[allow(dead_code, unused_imports)]
 mod ipp;
 
 use std::env;
