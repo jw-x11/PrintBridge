@@ -89,7 +89,7 @@ type Refusal = (StatusCode, &'static str);
 async fn release(State(jobs): State<Arc<Jobs>>, Path(id): Path<i32>) -> Result<(), Refusal> {
     jobs.release(id).map_err(|problem| match problem {
         ReleaseError::NoSuchJob => (StatusCode::NOT_FOUND, "No such job."),
-        ReleaseError::NotHeld => (StatusCode::CONFLICT, "The job is not held."),
+        ReleaseError::NotHeld => (StatusCode::CONFLICT, "The job is not pending."),
     })
 }
 
