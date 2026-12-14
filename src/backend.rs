@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use tokio::process::Command;
 
-use crate::jobs::Ticket;
+use crate::jobs::{Scale, Ticket};
 use crate::raster;
 
 /// A print that takes longer than this is assumed to be stuck, for instance on
@@ -33,6 +33,7 @@ impl Backend {
         let converted = convert_raster(document).await?;
         let Self::Sumatra { program, printer } = self else {
             // A dry run keeps the PDF, to show what would have been printed.
+            tracing::info!("dry run: would print with {}", print_settings(ticket));
             return Ok(());
         };
         let _cleanup = converted.as_deref().map(RemoveOnDrop);
@@ -89,9 +90,20 @@ fn sumatra_arguments(printer: &str, ticket: &Ticket, document: &Path) -> Vec<OsS
         vec!["-print-to".into(), printer.into()]
     };
     arguments.push("-silent".into());
+    arguments.push("-print-settings".into());
+    arguments.push(print_settings(ticket).into());
+    arguments.push(document.into());
+    arguments
+}
 
-    // `fit` scales the page to the printable area.
-    let mut settings = vec!["fit".to_string(), format!("{}x", ticket.copies)];
+/// The value of SumatraPDF's `-print-settings` option.
+fn print_settings(ticket: &Ticket) -> String {
+    let scale = match ticket.scale {
+        Scale::Fit => "fit",
+        Scale::Shrink => "shrink",
+        Scale::ActualSize => "noscale",
+    };
+    let mut settings = vec![scale.to_string(), format!("{}x", ticket.copies)];
     match ticket.color {
         Some(true) => settings.push("color".into()),
         Some(false) => settings.push("monochrome".into()),
@@ -110,10 +122,9 @@ fn sumatra_arguments(printer: &str, ticket: &Ticket, document: &Path) -> Vec<OsS
         Some("iso_a4_210x297mm") => settings.push("paper=A4".into()),
         _ => {}
     }
-    arguments.push("-print-settings".into());
-    arguments.push(settings.join(",").into());
-    arguments.push(document.into());
-    arguments
+    // Page ranges are items of the same comma-separated list.
+    settings.extend(ticket.pages.clone());
+    settings.join(",")
 }
 
 #[cfg(test)]
@@ -141,6 +152,8 @@ mod tests {
             color: Some(false),
             sides: Some("two-sided-short-edge".into()),
             paper: Some("iso_a4_210x297mm".into()),
+            scale: Scale::ActualSize,
+            pages: Some("1-3,5".into()),
         };
         assert_eq!(
             sumatra_arguments("HP LaserJet", &ticket, Path::new("a.pdf")),
@@ -149,7 +162,7 @@ mod tests {
                 "HP LaserJet",
                 "-silent",
                 "-print-settings",
-                "fit,3x,monochrome,duplexshort,paper=A4",
+                "noscale,3x,monochrome,duplexshort,paper=A4,1-3,5",
                 "a.pdf"
             ]
         );

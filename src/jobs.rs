@@ -62,6 +62,20 @@ pub struct Ticket {
     pub sides: Option<String>,
     /// A PWG paper size name.
     pub paper: Option<String>,
+    pub scale: Scale,
+    /// Pages to print, such as `1-3,5`. `None` means all of them.
+    pub pages: Option<String>,
+}
+
+/// How a page is sized to the paper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Scale {
+    /// Grown or shrunk to fill the printable area.
+    #[default]
+    Fit,
+    /// Shrunk only if it is too big.
+    Shrink,
+    ActualSize,
 }
 
 impl Default for Ticket {
@@ -71,6 +85,8 @@ impl Default for Ticket {
             color: None,
             sides: None,
             paper: None,
+            scale: Scale::Fit,
+            pages: None,
         }
     }
 }

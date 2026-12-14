@@ -153,7 +153,7 @@ pub async fn serve(
     let stopped = |mut stopping: watch::Receiver<bool>| async move {
         let _ = stopping.wait_for(|stop| *stop).await;
     };
-    let web = web::router(jobs.clone());
+    let web = web::router(jobs.clone(), config.duplex);
     let ipp = server::router(Server {
         printer,
         jobs,
