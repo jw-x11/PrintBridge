@@ -1,4 +1,7 @@
 mod config;
+// Unused until the IPP server is built.
+#[allow(dead_code)]
+mod ipp;
 
 use std::env;
 use std::path::PathBuf;
