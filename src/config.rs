@@ -15,7 +15,7 @@ pub struct Config {
     /// Windows printer to print to. Empty means the Windows default printer.
     pub printer_name: String,
     /// Name phones and computers show for this printer. Empty means
-    /// `PC Print Server (<name of the PC>)`.
+    /// `PrintBridge (<name of the PC>)`.
     pub display_name: String,
     /// TCP port for the IPP server (AirPrint / Mopria).
     pub ipp_port: u16,
@@ -45,7 +45,7 @@ impl Default for Config {
             display_name: String::new(),
             ipp_port: 631,
             web_port: 8080,
-            service_name: "PcPrintServer".into(),
+            service_name: "PrintBridge".into(),
             sumatra_path: "SumatraPDF-3.6.1-64/SumatraPDF-3.6.1-64.exe".into(),
             spool_dir: "spool".into(),
             log_dir: PathBuf::new(),
@@ -115,7 +115,7 @@ mod tests {
         let config = parse("").unwrap();
         assert_eq!(config.printer_name, "");
         assert_eq!((config.ipp_port, config.web_port), (631, 8080));
-        assert_eq!(config.service_name, "PcPrintServer");
+        assert_eq!(config.service_name, "PrintBridge");
         assert!(config.sumatra_path.starts_with("base"));
     }
 

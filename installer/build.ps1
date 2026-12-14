@@ -1,4 +1,4 @@
-# Builds dist\PcPrintServer-<version>.msi.
+# Builds dist\PrintBridge-<version>.msi.
 #
 # Needs the Rust toolchain, the SumatraPDF folder in the project, and the WiX
 # 3.14 binaries in tools\wix314 (wix314-binaries.zip from
@@ -23,7 +23,7 @@ Invoke-Tool cargo @('build', '--release', '--manifest-path', "$PSScriptRoot\acti
 
 $version = (Select-String -Path "$root\Cargo.toml" -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 $build = Join-Path $root 'target\installer'
-$msi = Join-Path $root "dist\PcPrintServer-$version.msi"
+$msi = Join-Path $root "dist\PrintBridge-$version.msi"
 New-Item -ItemType Directory -Force $build, (Split-Path $msi) | Out-Null
 
 $extensions = @('-ext', 'WixUIExtension', '-ext', 'WixUtilExtension', '-ext', 'WixFirewallExtension')
@@ -31,7 +31,7 @@ $extensions = @('-ext', 'WixUIExtension', '-ext', 'WixUtilExtension', '-ext', 'W
 Invoke-Tool "$wix\candle.exe" (@(
         '-nologo', '-arch', 'x64', '-out', "$build\",
         "-dVersion=$version",
-        "-dServerExe=$root\target\release\pc_print_server.exe",
+        "-dServerExe=$root\target\release\printbridge.exe",
         "-dSumatraExe=$($sumatra.FullName)",
         "-dActionsDll=$PSScriptRoot\actions\target\release\setup_actions.dll",
         "$PSScriptRoot\product.wxs", "$PSScriptRoot\wizard.wxs"

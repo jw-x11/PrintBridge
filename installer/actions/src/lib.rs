@@ -279,7 +279,7 @@ fn taken_by_another_program(name: &str) -> bool {
             let size = size_of_val(&buffer) as u32;
             let config = buffer.as_mut_ptr().cast::<QUERY_SERVICE_CONFIGW>();
             let ours = QueryServiceConfigW(service, config, size, &mut needed) != 0
-                && from_wide((*config).lpBinaryPathName).contains("pc_print_server.exe");
+                && from_wide((*config).lpBinaryPathName).contains("printbridge.exe");
             CloseServiceHandle(service);
             !ours
         };
@@ -319,9 +319,14 @@ fn web_port(typed: &str, own_port: Option<u16>) -> Result<u16, &'static str> {
 pub extern "system" fn ValidateNames(install: MSIHANDLE) -> u32 {
     let name = property(install, "SERVICE_NAME").trim().to_string();
     // When replacing an installed copy, its port is in use by the old server.
-    // Copies from before the port could be chosen used 8080.
-    let own_port = (!property(install, "WIX_UPGRADE_DETECTED").is_empty())
-        .then(|| property(install, "SAVED_WEB_PORT").parse().unwrap_or(8080));
+    // A copy installed under the earlier name saved its port elsewhere, and ones
+    // from before the port could be chosen used 8080.
+    let own_port = (!property(install, "WIX_UPGRADE_DETECTED").is_empty()).then(|| {
+        ["SAVED_WEB_PORT", "OLD_WEB_PORT"]
+            .iter()
+            .find_map(|name| property(install, name).parse().ok())
+            .unwrap_or(8080)
+    });
     let checked = web_port(&property(install, "WEB_PORT"), own_port);
 
     let shown = property(install, "DISPLAY_NAME").trim().to_string();
@@ -460,7 +465,7 @@ mod tests {
             ValidateAccount(session);
             property(session, "ACCOUNT_ERROR")
         };
-        assert_eq!(property(session, "SERVICE_NAME"), "PcPrintServer");
+        assert_eq!(property(session, "SERVICE_NAME"), "PrintBridge");
         assert_eq!(property(session, "WEB_PORT"), "8080");
         set_property(session, "DISPLAY_NAME", " 办公室 Printer ");
         set_property(session, "SERVICE_NAME", " Office printer ");
@@ -490,7 +495,7 @@ mod tests {
 
     #[test]
     fn checks_service_names() {
-        assert_eq!(service_name_problem("PcPrintServer"), None);
+        assert_eq!(service_name_problem("PrintBridge"), None);
         assert_eq!(service_name_problem("Home printer 2"), None);
         for bad in ["", "a/b", "a\\b", "[x]", "a\"b", &"a".repeat(81)] {
             assert!(service_name_problem(bad).is_some(), "accepted: {bad}");

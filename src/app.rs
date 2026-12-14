@@ -17,9 +17,9 @@ use crate::server::{self, Server};
 use crate::spool::Spool;
 use crate::web;
 
-const USAGE: &str = "usage: pc_print_server [run | install | uninstall] [--config <file>]\n\
-       pc_print_server configure --config <file> [--printer <name>] [--color 0|1] [--duplex 0|1] [--dry-run 0|1] [--display-name <name>] [--service-name <name>] [--web-port <port>] [--data-dir <folder>]\n\
-       pc_print_server remove-data --config <file> --data-dir <folder>";
+const USAGE: &str = "usage: printbridge [run | install | uninstall] [--config <file>]\n\
+       printbridge configure --config <file> [--printer <name>] [--color 0|1] [--duplex 0|1] [--dry-run 0|1] [--display-name <name>] [--service-name <name>] [--web-port <port>] [--data-dir <folder>]\n\
+       printbridge remove-data --config <file> --data-dir <folder>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -81,7 +81,7 @@ pub fn config_path(chosen: Option<PathBuf>) -> Result<PathBuf> {
     }
     dirs.push(env::current_dir()?);
     if let Some(data) = env::var_os("ProgramData") {
-        dirs.push(PathBuf::from(data).join("PcPrintServer"));
+        dirs.push(PathBuf::from(data).join("PrintBridge"));
     }
     config::find(&dirs).context("no config.toml found next to the exe or in the current folder")
 }
@@ -149,7 +149,7 @@ pub async fn serve(
     // address, so failing here does not stop the server.
     let _advertiser = Advertiser::start(&Announcement {
         instance: if config.display_name.is_empty() {
-            format!("PC Print Server ({host})")
+            format!("PrintBridge ({host})")
         } else {
             config.display_name.clone()
         },

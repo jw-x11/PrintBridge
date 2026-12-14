@@ -118,7 +118,7 @@
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
 
         <Control Id="DisplayLabel" Type="Text" X="20" Y="52" Width="330" Height="12"
-                 Text="Printer name &amp;shown on phones (empty: PC Print Server and this PC's name):" />
+                 Text="Printer name &amp;shown on phones (empty: PrintBridge and this PC's name):" />
         <Control Id="Display" Type="Edit" X="20" Y="65" Width="330" Height="18"
                  Property="DISPLAY_NAME" />
         <Control Id="NameLabel" Type="Text" X="20" Y="94" Width="330" Height="12"
@@ -162,7 +162,7 @@
       <Publish Dialog="NamesDlg" Control="Back" Event="NewDialog" Value="AccountDlg">1</Publish>
       <Publish Dialog="NamesDlg" Control="Next" Event="DoAction" Value="ValidateNames" Order="1">1</Publish>
       <Publish Dialog="NamesDlg" Control="Next" Event="SpawnDialog" Value="NamesErrorDlg" Order="2">NAMES_ERROR</Publish>
-      <Publish Dialog="NamesDlg" Control="Next" Property="WIXUI_EXITDIALOGOPTIONALTEXT" Value="To try it, open http://localhost:[WEB_PORT] on this PC. Phones on the same Wi-Fi will list PC Print Server." Order="3">NOT NAMES_ERROR</Publish>
+      <Publish Dialog="NamesDlg" Control="Next" Property="WIXUI_EXITDIALOGOPTIONALTEXT" Value="To try it, open http://localhost:[WEB_PORT] on this PC. Phones on the same Wi-Fi will list PrintBridge." Order="3">NOT NAMES_ERROR</Publish>
       <Publish Dialog="NamesDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="4">NOT NAMES_ERROR</Publish>
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="NamesDlg">NOT Installed</Publish>
 

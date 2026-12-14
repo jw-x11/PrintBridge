@@ -119,7 +119,7 @@ pub fn write(path: &Path, answers: &Answers) -> Result<()> {
 /// only what it is certain is ours.
 pub fn remove_data(config: &Path, data: &Path) -> Result<()> {
     ensure!(
-        data.file_name().is_some_and(|name| name == "PcPrintServer"),
+        data.file_name().is_some_and(|name| name == "PrintBridge"),
         "not the data folder: {}",
         data.display()
     );
@@ -144,7 +144,7 @@ fn render(config: &Config) -> String {
     let text = |value: &str| toml::Value::String(value.to_string()).to_string();
     let path = |value: &Path| text(&value.to_string_lossy());
     format!(
-        "# PC Print Server settings, written by setup. Restart the service after\n\
+        "# PrintBridge settings, written by setup. Restart the service after\n\
          # changing them.\n\n\
          printer_name = {}\n\
          display_name = {}\n\
@@ -204,10 +204,10 @@ mod tests {
             data_dir: None,
         };
         assert_eq!(answers, expected);
-        let data = parse(&["--data-dir", r"C:\ProgramData\PcPrintServer\."]).unwrap();
+        let data = parse(&["--data-dir", r"C:\ProgramData\PrintBridge\."]).unwrap();
         assert_eq!(
             data.data_dir.unwrap().as_os_str(),
-            r"C:\ProgramData\PcPrintServer"
+            r"C:\ProgramData\PrintBridge"
         );
         assert!(parse(&["--web-port", "abc"]).is_err());
         assert!(parse(&["--printer"]).is_err());
@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn moves_the_config_out_of_the_data_folder() {
         let dir = TempDir::new();
-        let data = dir.join("PcPrintServer");
+        let data = dir.join("PrintBridge");
         let earlier = data.join("config.toml");
         fs::create_dir_all(data.join("spool")).unwrap();
         fs::write(&earlier, "ipp_port = 8631").unwrap();

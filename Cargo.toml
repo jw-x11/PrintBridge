@@ -1,6 +1,6 @@
 [package]
-name = "pc_print_server"
-version = "0.1.4"
+name = "printbridge"
+version = "0.2.0"
 edition = "2024"
 
 [dependencies]

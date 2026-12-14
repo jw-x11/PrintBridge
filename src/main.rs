@@ -101,7 +101,7 @@ fn log_folder(arguments: &[OsString]) -> Option<PathBuf> {
         Ok(config) if !config.log_dir.as_os_str().is_empty() => Some(config.log_dir),
         Ok(_) => beside,
         Err(_) => env::var_os("ProgramData")
-            .map(|data| PathBuf::from(data).join("PcPrintServer"))
+            .map(|data| PathBuf::from(data).join("PrintBridge"))
             .filter(|data| data.is_dir())
             .or(beside),
     }

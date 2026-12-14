@@ -8,7 +8,7 @@ use crate::ipp::{Attribute, Group, Value, value_tag};
 use crate::jobs::INCOMING_TIMEOUT;
 
 /// Name of the printer unless the config gives another.
-const NAME: &str = "PC Print Server";
+const NAME: &str = "PrintBridge";
 
 /// Formats the server accepts. `application/octet-stream` asks the server to
 /// work the type out from the data.

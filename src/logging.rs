@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use tracing_subscriber::fmt;
 use tracing_subscriber::fmt::writer::MakeWriterExt;
 
-const FILE_NAME: &str = "pc_print_server.log";
+const FILE_NAME: &str = "printbridge.log";
 
 /// Past this size the log is set aside at startup and a new one begun.
 const MAX_BYTES: u64 = 5 * 1024 * 1024;

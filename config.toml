@@ -1,4 +1,4 @@
-# PC Print Server settings.
+# PrintBridge settings.
 # For settings only for this PC, copy this file to config.local.toml (not tracked by git).
 
 # Windows printer to print to, spelled as in `Get-Printer`.
@@ -6,7 +6,7 @@
 printer_name = ""
 
 # Name shown in the print dialog on phones and computers. Leave empty for
-# "PC Print Server (<name of this PC>)".
+# "PrintBridge (<name of this PC>)".
 display_name = ""
 
 # What the printer can do. Print dialogs offer only what is allowed here.
@@ -20,7 +20,7 @@ ipp_port = 631
 web_port = 8080
 
 # Name the Windows service is registered under.
-service_name = "PcPrintServer"
+service_name = "PrintBridge"
 
 # SumatraPDF executable. A relative path is relative to this file.
 sumatra_path = "SumatraPDF-3.6.1-64/SumatraPDF-3.6.1-64.exe"

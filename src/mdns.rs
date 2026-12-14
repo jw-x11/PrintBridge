@@ -56,7 +56,7 @@ impl Announcement {
             ),
             ("rp", "ipp/print".into()),
             ("ty", self.instance.clone()),
-            ("product", "(PC Print Server)".into()),
+            ("product", "(PrintBridge)".into()),
             ("pdl", formats.join(",")),
             ("UUID", self.uuid.clone()),
             ("Color", flag(self.color)),
@@ -72,7 +72,7 @@ impl Announcement {
             .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
             .take(50)
             .collect();
-        format!("pcprint-{}.local.", computer.to_ascii_lowercase())
+        format!("printbridge-{}.local.", computer.to_ascii_lowercase())
     }
 
     fn service_info(&self, service_type: &str) -> Result<ServiceInfo> {
@@ -141,7 +141,7 @@ mod tests {
 
     fn announcement() -> Announcement {
         Announcement {
-            instance: "PC Print Server test".into(),
+            instance: "PrintBridge test".into(),
             computer: "My PC_1".into(),
             port: 631,
             web_port: 8080,
@@ -165,7 +165,7 @@ mod tests {
                 .starts_with("application/pdf,image/jpeg")
         );
         assert_eq!((value("Color"), value("Duplex")), (Some("T"), Some("F")));
-        assert_eq!(announcement().host_name(), "pcprint-mypc1.local.");
+        assert_eq!(announcement().host_name(), "printbridge-mypc1.local.");
         for service_type in SERVICE_TYPES {
             let info = announcement().service_info(service_type).unwrap();
             assert!(info.get_subtype().is_some());
@@ -178,7 +178,7 @@ mod tests {
     fn can_be_browsed() {
         // Dots, spaces and other scripts are what a typed name may hold.
         let mut named = announcement();
-        named.instance = "PC Print Server test 2.0 办公室".into();
+        named.instance = "PrintBridge test 2.0 办公室".into();
         let _advertiser = Advertiser::start(&named).unwrap();
         let browser = ServiceDaemon::new().unwrap();
         for service_type in SERVICE_TYPES.into_iter().chain(["_ipp._tcp.local."]) {
@@ -189,7 +189,7 @@ mod tests {
                     .recv_deadline(deadline)
                     .unwrap_or_else(|_| panic!("{service_type} was not found"));
                 if let ServiceEvent::ServiceResolved(service) = event
-                    && service.fullname.starts_with("PC Print Server test ")
+                    && service.fullname.starts_with("PrintBridge test ")
                 {
                     assert_eq!(service.port, 631);
                     println!("{service_type}: {}", service.fullname);

@@ -20,7 +20,7 @@ use windows_service::{define_windows_service, service_dispatcher};
 use crate::app;
 use crate::config::Config;
 
-const DISPLAY_NAME: &str = "PC Print Server";
+const DISPLAY_NAME: &str = "PrintBridge";
 const OWN_PROCESS: ServiceType = ServiceType::OWN_PROCESS;
 
 /// Registers the service to start with Windows. `config_path` must be absolute.

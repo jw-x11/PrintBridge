@@ -95,7 +95,7 @@ pub mod tests {
         pub fn new() -> Self {
             static COUNT: AtomicI32 = AtomicI32::new(0);
             let name = format!(
-                "pc_print_server-test-{}-{}",
+                "printbridge-test-{}-{}",
                 std::process::id(),
                 COUNT.fetch_add(1, Ordering::Relaxed)
             );
