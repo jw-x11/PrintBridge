@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC Print Server</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 30rem; margin: 0 auto; padding: 1.25rem; }
+  h1 { font-size: 1.4rem; }
+  label { display: block; margin: .9rem 0; }
+  input[type=file] { display: block; width: 100%; margin-top: .3rem; }
+  input[type=number] { width: 4.5rem; font: inherit; }
+  button { font: inherit; width: 100%; padding: .7rem; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem 0; border-bottom: 1px solid #8884; }
+  li span:first-child { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>Print a file</h1>
+<form id="form">
+  <label>PDF or photo
+    <input type="file" name="file" accept="application/pdf,image/jpeg,image/png" required>
+  </label>
+  <label>Copies <input type="number" name="copies" value="1" min="1" max="99" required></label>
+  <label><input type="checkbox" name="monochrome"> Black and white</label>
+  <button>Print</button>
+</form>
+<p id="message" role="status"></p>
+<h2>Jobs</h2>
+<ul id="jobs"></ul>
+<script>
+const form = document.getElementById("form");
+const message = document.getElementById("message");
+const list = document.getElementById("jobs");
+
+async function refresh() {
+  try {
+    const jobs = await (await fetch("jobs")).json();
+    // textContent, because file names are whatever the sender chose.
+    list.replaceChildren(...jobs.map(job => {
+      const item = document.createElement("li");
+      for (const text of [job.name, job.state]) {
+        const part = document.createElement("span");
+        part.textContent = text;
+        item.append(part);
+      }
+      return item;
+    }));
+  } catch {
+    message.textContent = "Cannot reach the print server.";
+  }
+}
+
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = form.querySelector("button");
+  button.disabled = true;
+  message.textContent = "Sending…";
+  try {
+    const response = await fetch("upload", { method: "POST", body: new FormData(form) });
+    message.textContent = await response.text();
+    if (response.ok) form.reset();
+  } catch {
+    message.textContent = "Upload failed. Check the connection and try again.";
+  }
+  button.disabled = false;
+  refresh();
+});
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

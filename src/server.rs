@@ -20,38 +20,24 @@ use crate::printer::Printer;
 const CONTENT_TYPE: &str = "application/ipp";
 
 /// The largest request accepted, document included. It is held in memory.
-const MAX_REQUEST_BYTES: usize = 100 * 1024 * 1024;
+pub const MAX_REQUEST_BYTES: usize = 100 * 1024 * 1024;
 
-/// Serves IPP on every IPv4 interface until `stop` completes.
-pub async fn serve(
-    port: u16,
-    printer: Printer,
-    jobs: Arc<Jobs>,
-    stop: impl Future<Output = ()> + Send + 'static,
-) -> Result<()> {
+/// Listens on every IPv4 interface.
+pub async fn listen(port: u16) -> Result<TcpListener> {
     let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
-    let listener = TcpListener::bind(address)
+    TcpListener::bind(address)
         .await
-        .with_context(|| format!("cannot listen on port {port}"))?;
-    println!("IPP server listening on port {port}");
-    let server = Server {
-        printer,
-        jobs,
-        port,
-    };
-    axum::serve(listener, router(server))
-        .with_graceful_shutdown(stop)
-        .await?;
-    Ok(())
+        .with_context(|| format!("cannot listen on port {port}"))
 }
 
-struct Server {
-    printer: Printer,
-    jobs: Arc<Jobs>,
-    port: u16,
+pub struct Server {
+    pub printer: Printer,
+    pub jobs: Arc<Jobs>,
+    /// The IPP port.
+    pub port: u16,
 }
 
-fn router(server: Server) -> Router {
+pub fn router(server: Server) -> Router {
     Router::new()
         .route("/ipp/print", post(ipp_request))
         // A job's own address.

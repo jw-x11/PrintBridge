@@ -2,9 +2,8 @@
 
 use crate::ipp::value_tag::NO_VALUE;
 use crate::ipp::{Attribute, Group, Message, Value, group_tag};
-use crate::jobs::{AddError, CancelError, Job, Jobs, State, Ticket};
+use crate::jobs::{self, AddError, CancelError, Job, Jobs, State, Ticket};
 use crate::printer::{DOCUMENT_FORMATS, Printer, paper_name};
-use crate::raster;
 
 pub mod operation {
     pub const PRINT_JOB: u16 = 0x0002;
@@ -401,22 +400,10 @@ fn document_type(request: &Message, document: &[u8]) -> Result<&'static str, Fai
     if document.is_empty() {
         return Err((status::BAD_REQUEST, "no document data"));
     }
-    let (format, extension) = if document.starts_with(b"%PDF-") {
-        ("application/pdf", "pdf")
-    } else if document.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        ("image/jpeg", "jpg")
-    } else if document.starts_with(b"\x89PNG\r\n\x1a\n") {
-        ("image/png", "png")
-    } else if document.starts_with(raster::URF_MAGIC) {
-        ("image/urf", "urf")
-    } else if document.starts_with(raster::PWG_MAGIC) {
-        ("image/pwg-raster", "pwg")
-    } else {
-        return Err((
-            status::DOCUMENT_FORMAT_NOT_SUPPORTED,
-            "unknown kind of document",
-        ));
-    };
+    let (format, extension) = jobs::sniff(document).ok_or((
+        status::DOCUMENT_FORMAT_NOT_SUPPORTED,
+        "unknown kind of document",
+    ))?;
     match operation_values(request, "document-format") {
         [Value::MimeMediaType(declared)]
             if declared != format && declared != "application/octet-stream" =>

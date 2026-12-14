@@ -22,6 +22,8 @@ pub struct Announcement {
     /// The PC's name, used to build a host name of our own.
     pub computer: String,
     pub port: u16,
+    /// Port of the web upload page.
+    pub web_port: u16,
     pub uuid: String,
     pub color: bool,
     pub duplex: bool,
@@ -44,6 +46,14 @@ impl Announcement {
             ("URF", urf),
             ("txtvers", "1".into()),
             ("qtotal", "1".into()),
+            (
+                "adminurl",
+                format!(
+                    "http://{}:{}/",
+                    self.host_name().trim_end_matches('.'),
+                    self.web_port
+                ),
+            ),
             ("rp", "ipp/print".into()),
             ("ty", self.instance.clone()),
             ("product", "(PC Print Server)".into()),
@@ -134,6 +144,7 @@ mod tests {
             instance: "PC Print Server test".into(),
             computer: "My PC_1".into(),
             port: 631,
+            web_port: 8080,
             uuid: "1234".into(),
             color: true,
             duplex: false,

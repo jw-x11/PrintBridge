@@ -8,17 +8,20 @@ mod printer;
 mod raster;
 mod server;
 mod spool;
+mod web;
 
 use std::env;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use tokio::sync::watch;
 
 use crate::backend::Backend;
 use crate::config::Config;
 use crate::jobs::Jobs;
 use crate::mdns::{Advertiser, Announcement};
 use crate::printer::Printer;
+use crate::server::Server;
 use crate::spool::Spool;
 
 #[tokio::main]
@@ -65,17 +68,41 @@ async fn main() -> Result<()> {
         instance: format!("PC Print Server ({host})"),
         computer: host,
         port: config.ipp_port,
+        web_port: config.web_port,
         uuid: printer.uuid.to_string(),
         color: config.color,
         duplex: config.duplex,
     })
     .inspect_err(|problem| eprintln!("warning: not announced on the network: {problem:#}"))
     .ok();
-    let stop = async {
+    // Both ports are claimed before serving, so a clash is reported at once.
+    let ipp_listener = server::listen(config.ipp_port).await?;
+    let web_listener = server::listen(config.web_port).await?;
+    println!("IPP server listening on port {}", config.ipp_port);
+    println!("Upload page on http://localhost:{}/", config.web_port);
+
+    // Tells both servers to finish.
+    let (stop, stopping) = watch::channel(false);
+    tokio::spawn(async move {
         let _ = tokio::signal::ctrl_c().await;
         println!("Stopping");
+        let _ = stop.send(true);
+    });
+    let stopped = |mut stopping: watch::Receiver<bool>| async move {
+        let _ = stopping.wait_for(|stop| *stop).await;
     };
-    server::serve(config.ipp_port, printer, jobs, stop).await
+
+    let web = web::router(jobs.clone());
+    let ipp = server::router(Server {
+        printer,
+        jobs,
+        port: config.ipp_port,
+    });
+    tokio::try_join!(
+        axum::serve(ipp_listener, ipp).with_graceful_shutdown(stopped(stopping.clone())),
+        axum::serve(web_listener, web).with_graceful_shutdown(stopped(stopping)),
+    )?;
+    Ok(())
 }
 
 /// `--config <file>` if given; otherwise the first config file found next to

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{Notify, mpsc};
 
 use crate::backend::Backend;
+use crate::raster;
 use crate::spool::Spool;
 
 /// How many finished jobs are remembered.
@@ -33,6 +34,21 @@ impl State {
     pub fn is_finished(self) -> bool {
         matches!(self, Self::Canceled | Self::Aborted | Self::Completed)
     }
+}
+
+/// The format and file extension of a document, judged by its first bytes.
+pub fn sniff(data: &[u8]) -> Option<(&'static str, &'static str)> {
+    let kinds: [(&[u8], &str, &str); 5] = [
+        (b"%PDF-", "application/pdf", "pdf"),
+        (&[0xFF, 0xD8, 0xFF], "image/jpeg", "jpg"),
+        (b"\x89PNG\r\n\x1a\n", "image/png", "png"),
+        (raster::URF_MAGIC, "image/urf", "urf"),
+        (raster::PWG_MAGIC, "image/pwg-raster", "pwg"),
+    ];
+    kinds
+        .iter()
+        .find(|kind| data.starts_with(kind.0))
+        .map(|kind| (kind.1, kind.2))
 }
 
 /// How a job is to be printed. `None` leaves the choice to the printer.
