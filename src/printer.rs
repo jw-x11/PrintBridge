@@ -157,7 +157,10 @@ impl Printer {
             one("printer-up-time", Integer(up_time)),
             // Protocol support. Add each operation here when it is built.
             many("ipp-versions-supported", keywords(&["1.1", "2.0"])),
-            many("operations-supported", vec![Enum(0x0004), Enum(0x000B)]),
+            many(
+                "operations-supported",
+                vec![Enum(0x0002), Enum(0x0004), Enum(0x000B)],
+            ),
             one("charset-configured", Charset("utf-8".into())),
             one("charset-supported", Charset("utf-8".into())),
             one("natural-language-configured", NaturalLanguage("en".into())),

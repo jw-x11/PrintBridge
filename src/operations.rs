@@ -2,8 +2,10 @@
 
 use crate::ipp::{Attribute, Group, Message, Value, group_tag};
 use crate::printer::{DOCUMENT_FORMATS, Printer};
+use crate::spool::Spool;
 
 pub mod operation {
+    pub const PRINT_JOB: u16 = 0x0002;
     pub const VALIDATE_JOB: u16 = 0x0004;
     pub const GET_PRINTER_ATTRIBUTES: u16 = 0x000B;
 }
@@ -16,19 +18,32 @@ pub mod status {
     pub const ATTRIBUTES_NOT_SUPPORTED: u16 = 0x040B;
     pub const CHARSET_NOT_SUPPORTED: u16 = 0x040D;
     pub const COMPRESSION_NOT_SUPPORTED: u16 = 0x040F;
+    pub const DOCUMENT_FORMAT_ERROR: u16 = 0x0411;
+    pub const INTERNAL_ERROR: u16 = 0x0500;
     pub const OPERATION_NOT_SUPPORTED: u16 = 0x0501;
     pub const VERSION_NOT_SUPPORTED: u16 = 0x0503;
 }
 
-/// The response to a request sent to the printer at `uri`.
-pub fn handle(request: &Message, printer: &Printer, uri: &str) -> Message {
+/// The response to a request sent to the printer at `uri`. `document` is the
+/// data that followed the request.
+pub fn handle(
+    request: &Message,
+    document: &[u8],
+    printer: &Printer,
+    spool: &Spool,
+    uri: &str,
+) -> Message {
     let result = check(request).and_then(|()| match request.code {
+        operation::PRINT_JOB => print_job(request, document, printer, spool, uri),
         operation::GET_PRINTER_ATTRIBUTES => get_printer_attributes(request, printer, uri),
         operation::VALIDATE_JOB => validate_job(request, printer, uri),
         _ => Err((status::OPERATION_NOT_SUPPORTED, "operation not supported")),
     });
     result.unwrap_or_else(|(code, reason)| error(request.version, request.request_id, code, reason))
 }
+
+/// The `job-state` of a finished job.
+const JOB_COMPLETED: i32 = 9;
 
 /// Why a request failed: the status code and a message for the client.
 type Failure = (u16, &'static str);
@@ -97,6 +112,70 @@ fn validate_job(request: &Message, printer: &Printer, uri: &str) -> Result<Messa
         attributes: unsupported,
     });
     Ok(response)
+}
+
+/// Accepts a job and its document. Printing is not built yet, so the document
+/// is saved to the spool folder and the job reported as completed.
+fn print_job(
+    request: &Message,
+    document: &[u8],
+    printer: &Printer,
+    spool: &Spool,
+    uri: &str,
+) -> Result<Message, Failure> {
+    let mut response = validate_job(request, printer, uri)?;
+    // Refused because of its settings.
+    if response.code >= status::BAD_REQUEST {
+        return Ok(response);
+    }
+
+    let extension = document_type(request, document)?;
+    let id = spool.save(document, extension).map_err(|problem| {
+        eprintln!("{problem:#}");
+        (status::INTERNAL_ERROR, "cannot save the document")
+    })?;
+    response.groups.push(Group {
+        tag: group_tag::JOB,
+        attributes: vec![
+            attribute("job-id", Value::Integer(id)),
+            attribute("job-uri", Value::Uri(format!("{uri}/{id}"))),
+            attribute("job-state", Value::Enum(JOB_COMPLETED)),
+            attribute(
+                "job-state-reasons",
+                Value::Keyword("job-completed-successfully".into()),
+            ),
+        ],
+    });
+    Ok(response)
+}
+
+/// The file extension for a document, judged by its first bytes. A client that
+/// names a format must have sent that format.
+fn document_type(request: &Message, document: &[u8]) -> Result<&'static str, Failure> {
+    if document.is_empty() {
+        return Err((status::BAD_REQUEST, "no document data"));
+    }
+    let (format, extension) = if document.starts_with(b"%PDF-") {
+        ("application/pdf", "pdf")
+    } else if document.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        ("image/jpeg", "jpg")
+    } else {
+        return Err((
+            status::DOCUMENT_FORMAT_NOT_SUPPORTED,
+            "document is not a PDF or JPEG",
+        ));
+    };
+    match operation_values(request, "document-format") {
+        [Value::MimeMediaType(declared)]
+            if declared != format && declared != "application/octet-stream" =>
+        {
+            Err((
+                status::DOCUMENT_FORMAT_ERROR,
+                "document does not match its format",
+            ))
+        }
+        _ => Ok(extension),
+    }
 }
 
 /// The values of an operation attribute, or none if it was not sent.
@@ -201,6 +280,7 @@ fn check(request: &Message) -> Result<(), Failure> {
 pub mod tests {
     use super::*;
     use crate::ipp::value_tag;
+    use crate::spool::tests::TempDir;
 
     /// A well-formed request, with extra operation attributes.
     pub fn request(code: u16, extra: Vec<Attribute>) -> Message {
@@ -216,7 +296,102 @@ pub mod tests {
     const URI: &str = "ipp://pc:631/ipp/print";
 
     fn send(request: &Message) -> Message {
-        handle(request, &Printer::new("test"), URI)
+        let dir = TempDir::new();
+        let spool = Spool::open(&dir).unwrap();
+        handle(request, b"", &Printer::new("test"), &spool, URI)
+    }
+
+    /// Sends a Print-Job, and returns the response and the files it saved.
+    fn print(
+        format: &str,
+        document: &[u8],
+        job: Vec<Attribute>,
+        fidelity: bool,
+    ) -> (Message, Vec<String>) {
+        let extra = vec![
+            attribute("document-format", Value::MimeMediaType(format.into())),
+            attribute("ipp-attribute-fidelity", Value::Boolean(fidelity)),
+        ];
+        let mut request = request(operation::PRINT_JOB, extra);
+        request.groups.push(Group {
+            tag: group_tag::JOB,
+            attributes: job,
+        });
+
+        let dir = TempDir::new();
+        let spool = Spool::open(&dir).unwrap();
+        let response = handle(&request, document, &Printer::new("test"), &spool, URI);
+        let files = std::fs::read_dir(&*dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        (response, files)
+    }
+
+    #[test]
+    fn print_job_saves_the_document() {
+        let jpeg: &[u8] = &[0xFF, 0xD8, 0xFF, 0xE0];
+        for (format, document, file) in [
+            ("application/pdf", &b"%PDF-1.7"[..], "job-1.pdf"),
+            ("application/octet-stream", jpeg, "job-1.jpg"),
+        ] {
+            let (response, files) = print(format, document, Vec::new(), false);
+            assert_eq!(response.code, status::OK);
+            assert_eq!(files, [file]);
+            let job = response.group(group_tag::JOB).unwrap();
+            assert_eq!(job.get("job-id").unwrap().values, [Value::Integer(1)]);
+            assert_eq!(
+                job.get("job-uri").unwrap().values,
+                [Value::Uri(format!("{URI}/1"))]
+            );
+        }
+    }
+
+    #[test]
+    fn print_job_refuses_bad_documents() {
+        let cases = [
+            ("application/pdf", &b""[..], status::BAD_REQUEST),
+            (
+                "application/octet-stream",
+                b"hello",
+                status::DOCUMENT_FORMAT_NOT_SUPPORTED,
+            ),
+            ("image/jpeg", b"%PDF-1.7", status::DOCUMENT_FORMAT_ERROR),
+            (
+                "image/urf",
+                b"UNIRAST",
+                status::DOCUMENT_FORMAT_NOT_SUPPORTED,
+            ),
+        ];
+        for (format, document, expected) in cases {
+            let (response, files) = print(format, document, Vec::new(), false);
+            assert_eq!(response.code, expected, "{format}");
+            assert!(files.is_empty());
+        }
+    }
+
+    #[test]
+    fn print_job_applies_attribute_fidelity() {
+        let two_sided = attribute("sides", Value::Keyword("two-sided-long-edge".into()));
+
+        let (response, files) = print(
+            "application/pdf",
+            b"%PDF-1.7",
+            vec![two_sided.clone()],
+            true,
+        );
+        assert_eq!(response.code, status::ATTRIBUTES_NOT_SUPPORTED);
+        assert!(files.is_empty());
+
+        let (response, files) = print("application/pdf", b"%PDF-1.7", vec![two_sided], false);
+        assert_eq!(response.code, status::OK_IGNORED_OR_SUBSTITUTED);
+        assert_eq!(files.len(), 1);
+        // The unsupported group must come before the job group.
+        let tags: Vec<u8> = response.groups.iter().map(|group| group.tag).collect();
+        assert_eq!(
+            tags,
+            [group_tag::OPERATION, group_tag::UNSUPPORTED, group_tag::JOB]
+        );
     }
 
     /// The names of the printer attributes returned for these requested ones.

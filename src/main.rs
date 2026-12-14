@@ -3,6 +3,7 @@ mod ipp;
 mod operations;
 mod printer;
 mod server;
+mod spool;
 
 use std::env;
 use std::path::PathBuf;
@@ -11,6 +12,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::config::Config;
 use crate::printer::Printer;
+use crate::spool::Spool;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -31,10 +33,12 @@ async fn main() -> Result<()> {
     if !config.sumatra_path.is_file() {
         eprintln!("warning: SumatraPDF was not found at that path; printing will not work");
     }
+    println!("Spool folder: {}", config.spool_dir.display());
+    let spool = Spool::open(&config.spool_dir)?;
     // The PC's name keeps two servers on one network from sharing a UUID.
     let host = env::var("COMPUTERNAME").unwrap_or_default();
     let printer = Printer::new(&format!("{}.{host}", config.service_name));
-    server::serve(config.ipp_port, printer).await
+    server::serve(config.ipp_port, printer, spool).await
 }
 
 /// `--config <file>` if given; otherwise the first config file found next to

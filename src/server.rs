@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -15,29 +15,39 @@ use tokio::net::TcpListener;
 use crate::ipp;
 use crate::operations::{self, status};
 use crate::printer::Printer;
+use crate::spool::Spool;
 
 const CONTENT_TYPE: &str = "application/ipp";
 
+/// The largest request accepted, document included. It is held in memory.
+const MAX_REQUEST_BYTES: usize = 100 * 1024 * 1024;
+
 /// Serves IPP on every IPv4 interface until the process is stopped.
-pub async fn serve(port: u16, printer: Printer) -> Result<()> {
+pub async fn serve(port: u16, printer: Printer, spool: Spool) -> Result<()> {
     let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
     let listener = TcpListener::bind(address)
         .await
         .with_context(|| format!("cannot listen on port {port}"))?;
     println!("IPP server listening on port {port}");
-    let server = Server { printer, port };
+    let server = Server {
+        printer,
+        spool,
+        port,
+    };
     axum::serve(listener, router(server)).await?;
     Ok(())
 }
 
 struct Server {
     printer: Printer,
+    spool: Spool,
     port: u16,
 }
 
 fn router(server: Server) -> Router {
     Router::new()
         .route("/ipp/print", post(ipp_request))
+        .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(Arc::new(server))
 }
 
@@ -56,7 +66,7 @@ async fn ipp_request(
 
     // IPP reports its own errors inside a successful HTTP response.
     let response = match ipp::parse(&body) {
-        Ok((request, _document)) => {
+        Ok((request, document)) => {
             println!(
                 "IPP operation {:#06x}, request {}",
                 request.code, request.request_id
@@ -67,7 +77,10 @@ async fn ipp_request(
                 .and_then(|value| value.to_str().ok())
                 .map_or_else(|| format!("localhost:{}", server.port), str::to_string);
             let uri = format!("ipp://{host}/ipp/print");
-            operations::handle(&request, &server.printer, &uri)
+            // Saving a document blocks on the disk.
+            tokio::task::block_in_place(|| {
+                operations::handle(&request, document, &server.printer, &server.spool, &uri)
+            })
         }
         Err(problem) => {
             eprintln!("bad IPP request: {problem:#}");

@@ -16,3 +16,7 @@ service_name = "PcPrintServer"
 
 # SumatraPDF executable. A relative path is relative to this file.
 sumatra_path = "SumatraPDF-3.6.1-64/SumatraPDF-3.6.1-64.exe"
+
+# Folder where received documents are saved. A relative path is relative to
+# this file. Files stay there until you delete them.
+spool_dir = "spool"

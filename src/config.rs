@@ -22,6 +22,9 @@ pub struct Config {
     pub service_name: String,
     /// SumatraPDF executable. A relative path is relative to the config file.
     pub sumatra_path: PathBuf,
+    /// Folder for received documents. A relative path is relative to the config
+    /// file.
+    pub spool_dir: PathBuf,
 }
 
 impl Default for Config {
@@ -32,6 +35,7 @@ impl Default for Config {
             web_port: 8080,
             service_name: "PcPrintServer".into(),
             sumatra_path: "SumatraPDF-3.6.1-64/SumatraPDF-3.6.1-64.exe".into(),
+            spool_dir: "spool".into(),
         }
     }
 }
@@ -48,8 +52,9 @@ impl Config {
     fn parse(text: &str, dir: &Path) -> Result<Self> {
         let mut config: Self = toml::from_str(text)?;
         config.validate()?;
-        // `join` keeps `sumatra_path` unchanged when it is already absolute.
+        // `join` keeps a path unchanged when it is already absolute.
         config.sumatra_path = dir.join(&config.sumatra_path);
+        config.spool_dir = dir.join(&config.spool_dir);
         Ok(config)
     }
 
