@@ -34,9 +34,13 @@ impl Spool {
         })
     }
 
-    /// Saves a document as `job-<id>.<extension>` and returns the job id.
-    pub fn save(&self, document: &[u8], extension: &str) -> Result<i32> {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+    /// A job id that has not been used.
+    pub fn next_id(&self) -> i32 {
+        self.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Saves a job's document as `job-<id>.<extension>` and returns its path.
+    pub fn save(&self, id: i32, document: &[u8], extension: &str) -> Result<PathBuf> {
         let path = self.dir.join(format!("job-{id}.{extension}"));
         // Written under another name first, so a file with the final name is
         // always whole.
@@ -48,7 +52,7 @@ impl Spool {
             })
             .with_context(|| format!("cannot save {}", path.display()))?;
         println!("Saved job {id}: {}", path.display());
-        Ok(id)
+        Ok(path)
     }
 }
 
@@ -97,8 +101,9 @@ pub mod tests {
     fn saves_documents_under_new_ids() {
         let dir = TempDir::new();
         let spool = Spool::open(&dir).unwrap();
-        assert_eq!(spool.save(b"one", "pdf").unwrap(), 1);
-        assert_eq!(spool.save(b"two", "jpg").unwrap(), 2);
+        assert_eq!((spool.next_id(), spool.next_id()), (1, 2));
+        spool.save(1, b"one", "pdf").unwrap();
+        spool.save(2, b"two", "jpg").unwrap();
         assert_eq!(fs::read(dir.join("job-1.pdf")).unwrap(), b"one");
         assert_eq!(fs::read(dir.join("job-2.jpg")).unwrap(), b"two");
         assert_eq!(fs::read_dir(&*dir).unwrap().count(), 2);
@@ -110,6 +115,6 @@ pub mod tests {
         fs::write(dir.join("job-41.pdf"), b"old").unwrap();
         fs::write(dir.join("notes.txt"), b"not a job").unwrap();
         let spool = Spool::open(&dir).unwrap();
-        assert_eq!(spool.save(b"new", "pdf").unwrap(), 42);
+        assert_eq!(spool.next_id(), 42);
     }
 }

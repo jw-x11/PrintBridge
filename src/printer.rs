@@ -39,6 +39,17 @@ const JOB_TEMPLATE: [&str; 10] = [
     "sides",
 ];
 
+/// The PWG name of the paper with this `media-size` collection.
+pub fn paper_name(size: &Value) -> Option<&'static str> {
+    MEDIA
+        .iter()
+        .find(|media| allows(&[media_size(media.1, media.2)], size))
+        .map(|media| media.0)
+}
+
+/// Whether a job is printing, and how many are not finished.
+pub type Activity = (bool, i32);
+
 /// The facts about this printer that are only known when the server runs.
 pub struct Printer {
     pub uuid: Uuid,
@@ -57,9 +68,9 @@ impl Printer {
     /// The attributes a Get-Printer-Attributes request asked for. `uri` is the
     /// address the client used to reach the printer. An empty `requested` list
     /// means everything.
-    pub fn attributes(&self, uri: &str, requested: &[&str]) -> Vec<Attribute> {
+    pub fn attributes(&self, uri: &str, requested: &[&str], activity: Activity) -> Vec<Attribute> {
         let wants_all = requested.is_empty() || requested.contains(&"all");
-        self.all_attributes(uri)
+        self.all_attributes(uri, activity)
             .into_iter()
             .filter(|attribute| {
                 let name = attribute.name.as_str();
@@ -86,7 +97,7 @@ impl Printer {
     pub fn unsupported(&self, uri: &str, job: &Group) -> Vec<Attribute> {
         // Checked against what Get-Printer-Attributes advertises, so the two
         // cannot disagree.
-        let printer = self.all_attributes(uri);
+        let printer = self.all_attributes(uri, (false, 0));
         let find = |name: &str| {
             printer
                 .iter()
@@ -118,7 +129,7 @@ impl Printer {
 
     /// Color, duplex, paper sizes and resolution are placeholders until the
     /// real printer's abilities are known.
-    fn all_attributes(&self, uri: &str) -> Vec<Attribute> {
+    fn all_attributes(&self, uri: &str, (printing, queued): Activity) -> Vec<Attribute> {
         use Value::{
             Boolean, Charset, Enum, Integer, Keyword, MimeMediaType, Name, NaturalLanguage, Text,
             Uri, UriScheme,
@@ -150,10 +161,10 @@ impl Printer {
             one("printer-make-and-model", Text(NAME.into())),
             one("printer-uuid", Uri(format!("urn:uuid:{}", self.uuid))),
             // State.
-            one("printer-state", Enum(3)), // idle
+            one("printer-state", Enum(if printing { 4 } else { 3 })), // processing, idle
             one("printer-state-reasons", Keyword("none".into())),
             one("printer-is-accepting-jobs", Boolean(true)),
-            one("queued-job-count", Integer(0)),
+            one("queued-job-count", Integer(queued)),
             one("printer-up-time", Integer(up_time)),
             // Protocol support. Add each operation here when it is built.
             many("ipp-versions-supported", keywords(&["1.1", "2.0"])),

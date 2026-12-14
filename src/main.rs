@@ -1,5 +1,7 @@
+mod backend;
 mod config;
 mod ipp;
+mod jobs;
 mod operations;
 mod printer;
 mod server;
@@ -10,7 +12,9 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 
+use crate::backend::Backend;
 use crate::config::Config;
+use crate::jobs::Jobs;
 use crate::printer::Printer;
 use crate::spool::Spool;
 
@@ -38,7 +42,9 @@ async fn main() -> Result<()> {
     // The PC's name keeps two servers on one network from sharing a UUID.
     let host = env::var("COMPUTERNAME").unwrap_or_default();
     let printer = Printer::new(&format!("{}.{host}", config.service_name));
-    server::serve(config.ipp_port, printer, spool).await
+    let (jobs, queue) = Jobs::new(spool, printer.started, true);
+    tokio::spawn(jobs::work(jobs.clone(), queue, Backend::Save));
+    server::serve(config.ipp_port, printer, jobs).await
 }
 
 /// `--config <file>` if given; otherwise the first config file found next to

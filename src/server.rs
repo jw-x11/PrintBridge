@@ -13,9 +13,9 @@ use axum::routing::post;
 use tokio::net::TcpListener;
 
 use crate::ipp;
-use crate::operations::{self, status};
+use crate::jobs::Jobs;
+use crate::operations::{self, Service, status};
 use crate::printer::Printer;
-use crate::spool::Spool;
 
 const CONTENT_TYPE: &str = "application/ipp";
 
@@ -23,7 +23,7 @@ const CONTENT_TYPE: &str = "application/ipp";
 const MAX_REQUEST_BYTES: usize = 100 * 1024 * 1024;
 
 /// Serves IPP on every IPv4 interface until the process is stopped.
-pub async fn serve(port: u16, printer: Printer, spool: Spool) -> Result<()> {
+pub async fn serve(port: u16, printer: Printer, jobs: Arc<Jobs>) -> Result<()> {
     let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
     let listener = TcpListener::bind(address)
         .await
@@ -31,7 +31,7 @@ pub async fn serve(port: u16, printer: Printer, spool: Spool) -> Result<()> {
     println!("IPP server listening on port {port}");
     let server = Server {
         printer,
-        spool,
+        jobs,
         port,
     };
     axum::serve(listener, router(server)).await?;
@@ -40,13 +40,15 @@ pub async fn serve(port: u16, printer: Printer, spool: Spool) -> Result<()> {
 
 struct Server {
     printer: Printer,
-    spool: Spool,
+    jobs: Arc<Jobs>,
     port: u16,
 }
 
 fn router(server: Server) -> Router {
     Router::new()
         .route("/ipp/print", post(ipp_request))
+        // A job's own address.
+        .route("/ipp/print/{job}", post(ipp_request))
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(Arc::new(server))
 }
@@ -79,7 +81,12 @@ async fn ipp_request(
             let uri = format!("ipp://{host}/ipp/print");
             // Saving a document blocks on the disk.
             tokio::task::block_in_place(|| {
-                operations::handle(&request, document, &server.printer, &server.spool, &uri)
+                let service = Service {
+                    printer: &server.printer,
+                    jobs: &server.jobs,
+                    uri: &uri,
+                };
+                operations::handle(&request, document, service)
             })
         }
         Err(problem) => {

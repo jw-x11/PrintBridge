@@ -1,0 +1,422 @@
+//! Print jobs and the queue that prints them one at a time.
+//!
+//! The job list lives in memory, so it is empty again after a restart.
+
+// The job operations that read and cancel jobs are not built yet.
+#![allow(dead_code)]
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use tokio::sync::{Notify, mpsc};
+
+use crate::backend::Backend;
+use crate::spool::Spool;
+
+/// How many finished jobs are remembered.
+const KEPT_FINISHED: usize = 100;
+
+/// How long a job may wait for its document before it is given up.
+pub const INCOMING_TIMEOUT: Duration = Duration::from_secs(120);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    /// Created, and waiting for its document.
+    Held,
+    Pending,
+    Processing,
+    Canceled,
+    Aborted,
+    Completed,
+}
+
+impl State {
+    pub fn is_finished(self) -> bool {
+        matches!(self, Self::Canceled | Self::Aborted | Self::Completed)
+    }
+}
+
+/// How a job is to be printed. `None` leaves the choice to the printer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ticket {
+    pub copies: u16,
+    pub color: Option<bool>,
+    /// An IPP `sides` keyword.
+    pub sides: Option<String>,
+    /// A PWG paper size name.
+    pub paper: Option<String>,
+}
+
+impl Default for Ticket {
+    fn default() -> Self {
+        Self {
+            copies: 1,
+            color: None,
+            sides: None,
+            paper: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Job {
+    pub id: i32,
+    pub name: String,
+    pub user: String,
+    pub state: State,
+    pub ticket: Ticket,
+    /// When it was created, started and finished, in seconds of uptime.
+    pub created: i32,
+    pub processing: Option<i32>,
+    pub completed: Option<i32>,
+    pub document: Option<PathBuf>,
+    /// Set while a document is being saved, and once it has been.
+    claimed: bool,
+    touched: Instant,
+}
+
+#[derive(Debug)]
+pub enum AddError {
+    NoSuchJob,
+    /// The job already has a document.
+    SecondDocument,
+    Finished,
+    Save(anyhow::Error),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum CancelError {
+    NoSuchJob,
+    Finished,
+}
+
+pub struct Jobs {
+    inner: Mutex<Inner>,
+    spool: Spool,
+    queue: mpsc::UnboundedSender<i32>,
+    started: Instant,
+    /// Whether documents stay on disk after they have been printed.
+    keep_documents: bool,
+}
+
+#[derive(Default)]
+struct Inner {
+    jobs: Vec<Job>,
+    /// The job being printed, and how to stop it.
+    printing: Option<(i32, Arc<Notify>)>,
+}
+
+impl Inner {
+    fn job(&mut self, id: i32) -> Option<&mut Job> {
+        self.jobs.iter_mut().find(|job| job.id == id)
+    }
+
+    /// Gives up jobs whose document never came, and forgets old finished ones.
+    fn tidy(&mut self, now: i32) {
+        for job in &mut self.jobs {
+            if job.state == State::Held && job.touched.elapsed() > INCOMING_TIMEOUT {
+                job.state = State::Aborted;
+                job.completed = Some(now);
+            }
+        }
+        let finished = self.jobs.iter().filter(|j| j.state.is_finished()).count();
+        let mut excess = finished.saturating_sub(KEPT_FINISHED);
+        self.jobs.retain(|job| {
+            let forget = excess > 0 && job.state.is_finished();
+            excess -= usize::from(forget);
+            !forget
+        });
+    }
+}
+
+impl Jobs {
+    /// The job list, and the queue to give to [`work`].
+    pub fn new(
+        spool: Spool,
+        started: Instant,
+        keep_documents: bool,
+    ) -> (Arc<Self>, mpsc::UnboundedReceiver<i32>) {
+        let (queue, receiver) = mpsc::unbounded_channel();
+        let jobs = Self {
+            inner: Mutex::default(),
+            spool,
+            queue,
+            started,
+            keep_documents,
+        };
+        (Arc::new(jobs), receiver)
+    }
+
+    /// Seconds since the server started; at least 1, as IPP requires.
+    pub fn up_time(&self) -> i32 {
+        i32::try_from(self.started.elapsed().as_secs())
+            .unwrap_or(i32::MAX)
+            .saturating_add(1)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        // The data stays usable if a thread panicked while holding the lock.
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        inner.tidy(self.up_time());
+        inner
+    }
+
+    /// Adds a job that has no document yet.
+    pub fn create(&self, name: String, user: String, ticket: Ticket) -> i32 {
+        let job = Job {
+            id: self.spool.next_id(),
+            name,
+            user,
+            state: State::Held,
+            ticket,
+            created: self.up_time(),
+            processing: None,
+            completed: None,
+            document: None,
+            claimed: false,
+            touched: Instant::now(),
+        };
+        let id = job.id;
+        self.lock().jobs.push(job);
+        id
+    }
+
+    /// Saves the document of a job that is waiting for one.
+    pub fn add_document(&self, id: i32, data: &[u8], extension: &str) -> Result<(), AddError> {
+        {
+            let mut inner = self.lock();
+            let job = inner.job(id).ok_or(AddError::NoSuchJob)?;
+            if job.claimed {
+                return Err(AddError::SecondDocument);
+            }
+            if job.state != State::Held {
+                return Err(AddError::Finished);
+            }
+            job.claimed = true;
+            job.touched = Instant::now();
+        }
+
+        // Writing the file can be slow, so the lock is not held meanwhile.
+        let saved = self.spool.save(id, data, extension);
+
+        let mut inner = self.lock();
+        let job = inner.job(id);
+        match (saved, job) {
+            (Ok(path), Some(job)) if job.state == State::Held => {
+                job.document = Some(path);
+                job.touched = Instant::now();
+                Ok(())
+            }
+            // Canceled while the file was being written.
+            (Ok(path), _) => {
+                let _ = fs::remove_file(path);
+                Err(AddError::Finished)
+            }
+            (Err(problem), job) => {
+                if let Some(job) = job {
+                    job.state = State::Aborted;
+                    job.completed = Some(self.up_time());
+                }
+                Err(AddError::Save(problem))
+            }
+        }
+    }
+
+    /// Puts a waiting job in the print queue. A job with no document is aborted.
+    pub fn submit(&self, id: i32) {
+        let mut inner = self.lock();
+        let Some(job) = inner.job(id).filter(|job| job.state == State::Held) else {
+            return;
+        };
+        if job.document.is_some() {
+            job.state = State::Pending;
+            // Fails only if the worker is gone, when the program is stopping.
+            let _ = self.queue.send(id);
+        } else {
+            job.state = State::Aborted;
+            job.completed = Some(self.up_time());
+        }
+    }
+
+    pub fn get(&self, id: i32) -> Option<Job> {
+        self.lock().job(id).cloned()
+    }
+
+    /// Every remembered job, oldest first.
+    pub fn list(&self) -> Vec<Job> {
+        self.lock().jobs.clone()
+    }
+
+    /// Whether a job is printing, and how many are not finished.
+    pub fn activity(&self) -> (bool, i32) {
+        let inner = self.lock();
+        let unfinished = inner.jobs.iter().filter(|j| !j.state.is_finished()).count();
+        (
+            inner.printing.is_some(),
+            i32::try_from(unfinished).unwrap_or(i32::MAX),
+        )
+    }
+
+    pub fn cancel(&self, id: i32) -> Result<(), CancelError> {
+        let mut inner = self.lock();
+        let printing = inner.printing.clone();
+        let job = inner.job(id).ok_or(CancelError::NoSuchJob)?;
+        if job.state.is_finished() {
+            return Err(CancelError::Finished);
+        }
+        job.state = State::Canceled;
+        job.completed = Some(self.up_time());
+        match printing {
+            // The worker removes the file once printing has stopped.
+            Some((printing_id, stop)) if printing_id == id => stop.notify_one(),
+            _ => {
+                if let Some(path) = job.document.take() {
+                    let _ = fs::remove_file(path);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes a queued job for printing, unless it has been canceled.
+    fn start(&self, id: i32) -> Option<(PathBuf, Ticket, Arc<Notify>)> {
+        let mut inner = self.lock();
+        let now = self.up_time();
+        let job = inner.job(id).filter(|job| job.state == State::Pending)?;
+        job.state = State::Processing;
+        job.processing = Some(now);
+        let work = (job.document.clone()?, job.ticket.clone());
+        let stop = Arc::new(Notify::new());
+        inner.printing = Some((id, stop.clone()));
+        Some((work.0, work.1, stop))
+    }
+
+    /// Records how printing went. `outcome` is `None` if the job was canceled.
+    fn finish(&self, id: i32, outcome: Option<anyhow::Result<()>>) {
+        let mut inner = self.lock();
+        inner.printing = None;
+        let now = self.up_time();
+        let Some(job) = inner.job(id) else {
+            return;
+        };
+        match outcome {
+            Some(Ok(())) if job.state == State::Processing => {
+                job.state = State::Completed;
+                job.completed = Some(now);
+                println!("Job {id} completed");
+            }
+            Some(Err(problem)) if job.state == State::Processing => {
+                job.state = State::Aborted;
+                job.completed = Some(now);
+                // The document is kept so that the failure can be looked into.
+                eprintln!("job {id} failed: {problem:#}");
+                return;
+            }
+            _ => println!("Job {id} canceled"),
+        }
+        let remove = job.state == State::Canceled || !self.keep_documents;
+        if remove && let Some(path) = job.document.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Prints queued jobs, one at a time, until the queue is closed.
+pub async fn work(jobs: Arc<Jobs>, mut queue: mpsc::UnboundedReceiver<i32>, backend: Backend) {
+    while let Some(id) = queue.recv().await {
+        let Some((path, ticket, stop)) = jobs.start(id) else {
+            continue;
+        };
+        // Dropping the print future stops the printing program.
+        let outcome = tokio::select! {
+            result = backend.print(&path, &ticket) => Some(result),
+            () = stop.notified() => None,
+        };
+        jobs.finish(id, outcome);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spool::tests::TempDir;
+
+    fn jobs(keep: bool) -> (TempDir, Arc<Jobs>, mpsc::UnboundedReceiver<i32>) {
+        let dir = TempDir::new();
+        let spool = Spool::open(&dir).unwrap();
+        let (jobs, queue) = Jobs::new(spool, Instant::now(), keep);
+        (dir, jobs, queue)
+    }
+
+    fn submitted(jobs: &Jobs) -> i32 {
+        let id = jobs.create("test".into(), "me".into(), Ticket::default());
+        jobs.add_document(id, b"%PDF-", "pdf").unwrap();
+        jobs.submit(id);
+        id
+    }
+
+    #[tokio::test]
+    async fn prints_queued_jobs_in_turn() {
+        let (dir, jobs, queue) = jobs(false);
+        let first = submitted(&jobs);
+        let second = submitted(&jobs);
+        assert_eq!(jobs.activity(), (false, 2));
+
+        let worker = tokio::spawn(work(jobs.clone(), queue, Backend::Save));
+        while jobs.activity().1 > 0 {
+            tokio::task::yield_now().await;
+        }
+        worker.abort();
+
+        for id in [first, second] {
+            assert_eq!(jobs.get(id).unwrap().state, State::Completed);
+        }
+        // Printed documents are removed.
+        assert_eq!(fs::read_dir(&*dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_canceled_job_is_not_printed() {
+        let (dir, jobs, _queue) = jobs(true);
+        let id = submitted(&jobs);
+        jobs.cancel(id).unwrap();
+        assert!(jobs.start(id).is_none());
+        assert_eq!(jobs.get(id).unwrap().state, State::Canceled);
+        assert_eq!(jobs.cancel(id), Err(CancelError::Finished));
+        assert_eq!(jobs.cancel(99), Err(CancelError::NoSuchJob));
+        assert_eq!(fs::read_dir(&*dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn takes_one_document_per_job() {
+        let (_dir, jobs, _queue) = jobs(true);
+        let id = jobs.create("test".into(), "me".into(), Ticket::default());
+        jobs.add_document(id, b"%PDF-", "pdf").unwrap();
+        assert!(matches!(
+            jobs.add_document(id, b"%PDF-", "pdf"),
+            Err(AddError::SecondDocument)
+        ));
+    }
+
+    #[test]
+    fn gives_up_jobs_that_never_get_a_document() {
+        let (_dir, jobs, _queue) = jobs(true);
+        let id = jobs.create("test".into(), "me".into(), Ticket::default());
+        jobs.lock().job(id).unwrap().touched -= INCOMING_TIMEOUT + Duration::from_secs(1);
+        assert_eq!(jobs.get(id).unwrap().state, State::Aborted);
+    }
+
+    #[test]
+    fn remembers_a_limited_number_of_finished_jobs() {
+        let (_dir, jobs, _queue) = jobs(true);
+        for _ in 0..KEPT_FINISHED + 5 {
+            let id = jobs.create("test".into(), "me".into(), Ticket::default());
+            jobs.submit(id); // no document, so it is aborted
+        }
+        let list = jobs.list();
+        assert_eq!(list.len(), KEPT_FINISHED);
+        assert_eq!(list[0].id, 6);
+    }
+}

@@ -1,8 +1,9 @@
 //! What the server does with each IPP request (RFC 8011).
 
+use crate::ipp::value_tag::NO_VALUE;
 use crate::ipp::{Attribute, Group, Message, Value, group_tag};
-use crate::printer::{DOCUMENT_FORMATS, Printer};
-use crate::spool::Spool;
+use crate::jobs::{AddError, Job, Jobs, State, Ticket};
+use crate::printer::{DOCUMENT_FORMATS, Printer, paper_name};
 
 pub mod operation {
     pub const PRINT_JOB: u16 = 0x0002;
@@ -14,6 +15,8 @@ pub mod status {
     pub const OK: u16 = 0x0000;
     pub const OK_IGNORED_OR_SUBSTITUTED: u16 = 0x0001;
     pub const BAD_REQUEST: u16 = 0x0400;
+    pub const NOT_POSSIBLE: u16 = 0x0404;
+    pub const NOT_FOUND: u16 = 0x0406;
     pub const DOCUMENT_FORMAT_NOT_SUPPORTED: u16 = 0x040A;
     pub const ATTRIBUTES_NOT_SUPPORTED: u16 = 0x040B;
     pub const CHARSET_NOT_SUPPORTED: u16 = 0x040D;
@@ -22,37 +25,34 @@ pub mod status {
     pub const INTERNAL_ERROR: u16 = 0x0500;
     pub const OPERATION_NOT_SUPPORTED: u16 = 0x0501;
     pub const VERSION_NOT_SUPPORTED: u16 = 0x0503;
+    pub const MULTIPLE_DOCUMENTS_NOT_SUPPORTED: u16 = 0x0509;
 }
 
-/// The response to a request sent to the printer at `uri`. `document` is the
-/// data that followed the request.
-pub fn handle(
-    request: &Message,
-    document: &[u8],
-    printer: &Printer,
-    spool: &Spool,
-    uri: &str,
-) -> Message {
+/// What a request is handled with.
+#[derive(Clone, Copy)]
+pub struct Service<'a> {
+    pub printer: &'a Printer,
+    pub jobs: &'a Jobs,
+    /// The address the client used to reach the printer.
+    pub uri: &'a str,
+}
+
+/// The response to a request. `document` is the data that followed it.
+pub fn handle(request: &Message, document: &[u8], service: Service) -> Message {
+    let Service { printer, uri, .. } = service;
     let result = check(request).and_then(|()| match request.code {
-        operation::PRINT_JOB => print_job(request, document, printer, spool, uri),
-        operation::GET_PRINTER_ATTRIBUTES => get_printer_attributes(request, printer, uri),
+        operation::PRINT_JOB => print_job(request, document, service),
+        operation::GET_PRINTER_ATTRIBUTES => get_printer_attributes(request, service),
         operation::VALIDATE_JOB => validate_job(request, printer, uri),
         _ => Err((status::OPERATION_NOT_SUPPORTED, "operation not supported")),
     });
     result.unwrap_or_else(|(code, reason)| error(request.version, request.request_id, code, reason))
 }
 
-/// The `job-state` of a finished job.
-const JOB_COMPLETED: i32 = 9;
-
 /// Why a request failed: the status code and a message for the client.
 type Failure = (u16, &'static str);
 
-fn get_printer_attributes(
-    request: &Message,
-    printer: &Printer,
-    uri: &str,
-) -> Result<Message, Failure> {
+fn get_printer_attributes(request: &Message, service: Service) -> Result<Message, Failure> {
     check_document_format(request)?;
     let requested: Vec<&str> = operation_values(request, "requested-attributes")
         .iter()
@@ -65,7 +65,9 @@ fn get_printer_attributes(
     let mut response = response(request.version, request.request_id, status::OK);
     response.groups.push(Group {
         tag: group_tag::PRINTER,
-        attributes: printer.attributes(uri, &requested),
+        attributes: service
+            .printer
+            .attributes(service.uri, &requested, service.jobs.activity()),
     });
     Ok(response)
 }
@@ -114,39 +116,132 @@ fn validate_job(request: &Message, printer: &Printer, uri: &str) -> Result<Messa
     Ok(response)
 }
 
-/// Accepts a job and its document. Printing is not built yet, so the document
-/// is saved to the spool folder and the job reported as completed.
-fn print_job(
-    request: &Message,
-    document: &[u8],
-    printer: &Printer,
-    spool: &Spool,
-    uri: &str,
-) -> Result<Message, Failure> {
-    let mut response = validate_job(request, printer, uri)?;
+/// Accepts a job and its document, and queues it for printing.
+fn print_job(request: &Message, document: &[u8], service: Service) -> Result<Message, Failure> {
+    let mut response = validate_job(request, service.printer, service.uri)?;
     // Refused because of its settings.
     if response.code >= status::BAD_REQUEST {
         return Ok(response);
     }
 
+    // Checked before there is a job, so a bad document leaves none behind.
     let extension = document_type(request, document)?;
-    let id = spool.save(document, extension).map_err(|problem| {
-        eprintln!("{problem:#}");
-        (status::INTERNAL_ERROR, "cannot save the document")
-    })?;
+    let id = create_job(request, service);
+    service
+        .jobs
+        .add_document(id, document, extension)
+        .map_err(add_failure)?;
+    service.jobs.submit(id);
+    push_job(&mut response, id, service)?;
+    Ok(response)
+}
+
+/// Adds a job with the request's name, user and settings.
+fn create_job(request: &Message, service: Service) -> i32 {
+    let text = |name, fallback: &str| match operation_values(request, name) {
+        [Value::Name(text) | Value::NameWithLanguage { name: text, .. }] => text.clone(),
+        _ => fallback.to_string(),
+    };
+    service.jobs.create(
+        text("job-name", "Untitled"),
+        text("requesting-user-name", "anonymous"),
+        ticket(request, service),
+    )
+}
+
+/// The settings to print with. Those the printer cannot honour are left out.
+fn ticket(request: &Message, service: Service) -> Ticket {
+    let mut ticket = Ticket::default();
+    let Some(job) = request.group(group_tag::JOB) else {
+        return ticket;
+    };
+    let unsupported = service.printer.unsupported(service.uri, job);
+    let supported = job
+        .attributes
+        .iter()
+        .filter(|setting| !unsupported.iter().any(|u| u.name == setting.name));
+
+    for setting in supported {
+        match (setting.name.as_str(), setting.values.as_slice()) {
+            ("copies", [Value::Integer(copies)]) => {
+                ticket.copies = u16::try_from(*copies).unwrap_or(1);
+            }
+            ("print-color-mode", [Value::Keyword(mode)]) => {
+                ticket.color = match mode.as_str() {
+                    "color" => Some(true),
+                    "monochrome" => Some(false),
+                    _ => None,
+                };
+            }
+            ("sides", [Value::Keyword(sides)]) => ticket.sides = Some(sides.clone()),
+            ("media", [Value::Keyword(media)]) => ticket.paper = Some(media.clone()),
+            ("media-col", [Value::Collection(members)]) => {
+                let size = members.iter().find(|member| member.name == "media-size");
+                if let Some([size]) = size.map(|size| size.values.as_slice()) {
+                    ticket.paper = paper_name(size).map(str::to_string);
+                }
+            }
+            _ => {}
+        }
+    }
+    ticket
+}
+
+fn add_failure(problem: AddError) -> Failure {
+    match problem {
+        AddError::NoSuchJob => (status::NOT_FOUND, "no such job"),
+        AddError::SecondDocument => (
+            status::MULTIPLE_DOCUMENTS_NOT_SUPPORTED,
+            "a job can only have one document",
+        ),
+        AddError::Finished => (status::NOT_POSSIBLE, "the job is already finished"),
+        AddError::Save(problem) => {
+            eprintln!("{problem:#}");
+            (status::INTERNAL_ERROR, "cannot save the document")
+        }
+    }
+}
+
+/// Appends a job group describing job `id`.
+fn push_job(response: &mut Message, id: i32, service: Service) -> Result<(), Failure> {
+    let job = service
+        .jobs
+        .get(id)
+        .ok_or((status::NOT_FOUND, "no such job"))?;
     response.groups.push(Group {
         tag: group_tag::JOB,
-        attributes: vec![
-            attribute("job-id", Value::Integer(id)),
-            attribute("job-uri", Value::Uri(format!("{uri}/{id}"))),
-            attribute("job-state", Value::Enum(JOB_COMPLETED)),
-            attribute(
-                "job-state-reasons",
-                Value::Keyword("job-completed-successfully".into()),
-            ),
-        ],
+        attributes: job_attributes(&job, service),
     });
-    Ok(response)
+    Ok(())
+}
+
+/// Everything there is to say about a job.
+fn job_attributes(job: &Job, service: Service) -> Vec<Attribute> {
+    let (state, reason) = match job.state {
+        State::Held => (4, "job-incoming"),
+        State::Pending => (3, "none"),
+        State::Processing => (5, "job-printing"),
+        State::Canceled => (7, "job-canceled-by-user"),
+        State::Aborted => (8, "aborted-by-system"),
+        State::Completed => (9, "job-completed-successfully"),
+    };
+    let time = |time: Option<i32>| time.map_or(Value::OutOfBand(NO_VALUE), Value::Integer);
+    vec![
+        attribute("job-id", Value::Integer(job.id)),
+        attribute("job-uri", Value::Uri(format!("{}/{}", service.uri, job.id))),
+        attribute("job-printer-uri", Value::Uri(service.uri.into())),
+        attribute("job-name", Value::Name(job.name.clone())),
+        attribute("job-originating-user-name", Value::Name(job.user.clone())),
+        attribute("job-state", Value::Enum(state)),
+        attribute("job-state-reasons", Value::Keyword(reason.into())),
+        attribute("time-at-creation", Value::Integer(job.created)),
+        attribute("time-at-processing", time(job.processing)),
+        attribute("time-at-completed", time(job.completed)),
+        attribute(
+            "job-printer-up-time",
+            Value::Integer(service.jobs.up_time()),
+        ),
+    ]
 }
 
 /// The file extension for a document, judged by its first bytes. A client that
@@ -278,9 +373,50 @@ fn check(request: &Message) -> Result<(), Failure> {
 
 #[cfg(test)]
 pub mod tests {
+    use std::time::Instant;
+
     use super::*;
     use crate::ipp::value_tag;
+    use crate::spool::Spool;
     use crate::spool::tests::TempDir;
+
+    /// A printer and job list with their own spool folder.
+    struct Harness {
+        dir: TempDir,
+        printer: Printer,
+        jobs: std::sync::Arc<Jobs>,
+        _queue: tokio::sync::mpsc::UnboundedReceiver<i32>,
+    }
+
+    impl Harness {
+        fn new() -> Self {
+            let dir = TempDir::new();
+            let spool = Spool::open(&dir).unwrap();
+            let (jobs, queue) = Jobs::new(spool, Instant::now(), true);
+            Self {
+                dir,
+                printer: Printer::new("test"),
+                jobs,
+                _queue: queue,
+            }
+        }
+
+        fn send(&self, request: &Message, document: &[u8]) -> Message {
+            let service = Service {
+                printer: &self.printer,
+                jobs: &self.jobs,
+                uri: URI,
+            };
+            handle(request, document, service)
+        }
+
+        fn files(&self) -> Vec<String> {
+            std::fs::read_dir(&*self.dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect()
+        }
+    }
 
     /// A well-formed request, with extra operation attributes.
     pub fn request(code: u16, extra: Vec<Attribute>) -> Message {
@@ -296,9 +432,7 @@ pub mod tests {
     const URI: &str = "ipp://pc:631/ipp/print";
 
     fn send(request: &Message) -> Message {
-        let dir = TempDir::new();
-        let spool = Spool::open(&dir).unwrap();
-        handle(request, b"", &Printer::new("test"), &spool, URI)
+        Harness::new().send(request, b"")
     }
 
     /// Sends a Print-Job, and returns the response and the files it saved.
@@ -318,14 +452,9 @@ pub mod tests {
             attributes: job,
         });
 
-        let dir = TempDir::new();
-        let spool = Spool::open(&dir).unwrap();
-        let response = handle(&request, document, &Printer::new("test"), &spool, URI);
-        let files = std::fs::read_dir(&*dir)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        (response, files)
+        let harness = Harness::new();
+        let response = harness.send(&request, document);
+        (response, harness.files())
     }
 
     #[test]
