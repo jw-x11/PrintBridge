@@ -8,6 +8,9 @@
   :root { color-scheme: light dark; }
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 30rem; margin: 0 auto; padding: 1.25rem; }
   h1 { font-size: 1.4rem; }
+  [role=tablist] { display: flex; border-bottom: 1px solid #8884; }
+  [role=tab] { background: none; border: 0; border-bottom: 3px solid transparent; color: inherit; }
+  [role=tab][aria-selected=true] { border-bottom-color: currentColor; font-weight: 600; }
   label { display: block; margin: .9rem 0; }
   input[type=file] { display: block; width: 100%; margin-top: .3rem; }
   input[type=number] { width: 4.5rem; font: inherit; }
@@ -18,26 +21,55 @@
 </style>
 </head>
 <body>
-<h1>Print a file</h1>
+<h1>PC Print Server</h1>
+<div role="tablist">
+  <button type="button" role="tab" id="print-tab" aria-controls="print">Print</button>
+  <button type="button" role="tab" id="jobs-tab" aria-controls="jobs">Jobs</button>
+</div>
+<section role="tabpanel" id="print" aria-labelledby="print-tab">
 <form id="form">
   <label>PDF or photo
     <input type="file" name="file" accept="application/pdf,image/jpeg,image/png" required>
   </label>
   <label>Copies <input type="number" name="copies" value="1" min="1" max="99" required></label>
   <label><input type="checkbox" name="monochrome"> Black and white</label>
-  <button>Print</button>
+  <button id="send">Print</button>
 </form>
+</section>
+<section role="tabpanel" id="jobs" aria-labelledby="jobs-tab" hidden>
+  <p id="empty">No jobs yet.</p>
+  <ul id="list"></ul>
+</section>
 <p id="message" role="status"></p>
-<h2>Jobs</h2>
-<ul id="jobs"></ul>
 <script>
 const form = document.getElementById("form");
 const message = document.getElementById("message");
-const list = document.getElementById("jobs");
+const list = document.getElementById("list");
+const empty = document.getElementById("empty");
+const tabs = [...document.querySelectorAll("[role=tab]")];
+
+// The address keeps the tab, so reloading stays on it.
+function showTab() {
+  const chosen = location.hash === "#jobs" ? "jobs" : "print";
+  for (const tab of tabs) {
+    const selected = tab.getAttribute("aria-controls") === chosen;
+    tab.setAttribute("aria-selected", selected);
+    document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+}
+for (const tab of tabs) {
+  tab.addEventListener("click", () => {
+    history.replaceState(null, "", "#" + tab.getAttribute("aria-controls"));
+    message.textContent = "";
+    showTab();
+  });
+}
+showTab();
 
 async function refresh() {
   try {
     const jobs = await (await fetch("jobs")).json();
+    empty.hidden = jobs.length > 0;
     // textContent, because file names are whatever the sender chose.
     list.replaceChildren(...jobs.map(job => {
       const item = document.createElement("li");
@@ -55,7 +87,7 @@ async function refresh() {
 
 form.addEventListener("submit", async event => {
   event.preventDefault();
-  const button = form.querySelector("button");
+  const button = document.getElementById("send");
   button.disabled = true;
   message.textContent = "Sending…";
   try {
