@@ -6,7 +6,8 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.105"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+mdns-sd = "0.22.1"
 serde = { version = "1.0.230", features = ["derive"] }
-tokio = { version = "1", default-features = false, features = ["macros", "net", "rt-multi-thread", "sync"] }
+tokio = { version = "1", default-features = false, features = ["macros", "net", "rt-multi-thread", "signal", "sync"] }
 toml = "1.2.3"
 uuid = { version = "1", features = ["v5"] }

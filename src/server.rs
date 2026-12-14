@@ -22,8 +22,13 @@ const CONTENT_TYPE: &str = "application/ipp";
 /// The largest request accepted, document included. It is held in memory.
 const MAX_REQUEST_BYTES: usize = 100 * 1024 * 1024;
 
-/// Serves IPP on every IPv4 interface until the process is stopped.
-pub async fn serve(port: u16, printer: Printer, jobs: Arc<Jobs>) -> Result<()> {
+/// Serves IPP on every IPv4 interface until `stop` completes.
+pub async fn serve(
+    port: u16,
+    printer: Printer,
+    jobs: Arc<Jobs>,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> Result<()> {
     let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
     let listener = TcpListener::bind(address)
         .await
@@ -34,7 +39,9 @@ pub async fn serve(port: u16, printer: Printer, jobs: Arc<Jobs>) -> Result<()> {
         jobs,
         port,
     };
-    axum::serve(listener, router(server)).await?;
+    axum::serve(listener, router(server))
+        .with_graceful_shutdown(stop)
+        .await?;
     Ok(())
 }
 

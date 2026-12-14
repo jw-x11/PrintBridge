@@ -2,6 +2,7 @@ mod backend;
 mod config;
 mod ipp;
 mod jobs;
+mod mdns;
 mod operations;
 mod printer;
 mod server;
@@ -15,6 +16,7 @@ use anyhow::{Context, Result, bail};
 use crate::backend::Backend;
 use crate::config::Config;
 use crate::jobs::Jobs;
+use crate::mdns::{Advertiser, Announcement};
 use crate::printer::Printer;
 use crate::spool::Spool;
 
@@ -44,7 +46,23 @@ async fn main() -> Result<()> {
     let printer = Printer::new(&format!("{}.{host}", config.service_name));
     let (jobs, queue) = Jobs::new(spool, printer.started, true);
     tokio::spawn(jobs::work(jobs.clone(), queue, Backend::Save));
-    server::serve(config.ipp_port, printer, jobs).await
+    // Phones cannot find the printer without this, but it can still be used by
+    // address, so failing here does not stop the server.
+    let _advertiser = Advertiser::start(&Announcement {
+        instance: format!("PC Print Server ({host})"),
+        computer: host,
+        port: config.ipp_port,
+        uuid: printer.uuid.to_string(),
+        color: true,
+        duplex: false,
+    })
+    .inspect_err(|problem| eprintln!("warning: not announced on the network: {problem:#}"))
+    .ok();
+    let stop = async {
+        let _ = tokio::signal::ctrl_c().await;
+        println!("Stopping");
+    };
+    server::serve(config.ipp_port, printer, jobs, stop).await
 }
 
 /// `--config <file>` if given; otherwise the first config file found next to
