@@ -13,9 +13,10 @@ PrintBridge runs on the PC the printer is plugged into. Other devices see it as 
 - **Windows service** that starts with the PC
 - **Setup wizard** (MSI) for the printer, names, port and firewall rules
 
-## Status
-
-This is an early project. It has been used with an iPhone on a home network. Android has not been tested, and printers differ, so expect some rough edges.
+<p>
+  <img height="450" alt="image" src="https://github.com/user-attachments/assets/4882144c-d0cb-4a4f-a97e-d1bdd5c6ff0c" />
+  <img height="450" alt="IMG_9554" src="https://github.com/user-attachments/assets/ce8027bf-40bc-4e9e-82af-988050ba276d" />
+</p>
 
 ## Install
 
