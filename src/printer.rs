@@ -176,6 +176,7 @@ impl Printer {
                     Enum(0x0004),
                     Enum(0x0005),
                     Enum(0x0006),
+                    Enum(0x0008),
                     Enum(0x0009),
                     Enum(0x000A),
                     Enum(0x000B),

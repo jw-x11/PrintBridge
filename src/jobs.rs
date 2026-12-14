@@ -2,9 +2,6 @@
 //!
 //! The job list lives in memory, so it is empty again after a restart.
 
-// The job operations that read and cancel jobs are not built yet.
-#![allow(dead_code)]
-
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

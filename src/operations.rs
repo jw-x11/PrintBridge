@@ -2,7 +2,7 @@
 
 use crate::ipp::value_tag::NO_VALUE;
 use crate::ipp::{Attribute, Group, Message, Value, group_tag};
-use crate::jobs::{AddError, Job, Jobs, State, Ticket};
+use crate::jobs::{AddError, CancelError, Job, Jobs, State, Ticket};
 use crate::printer::{DOCUMENT_FORMATS, Printer, paper_name};
 
 pub mod operation {
@@ -10,6 +10,7 @@ pub mod operation {
     pub const VALIDATE_JOB: u16 = 0x0004;
     pub const CREATE_JOB: u16 = 0x0005;
     pub const SEND_DOCUMENT: u16 = 0x0006;
+    pub const CANCEL_JOB: u16 = 0x0008;
     pub const GET_JOB_ATTRIBUTES: u16 = 0x0009;
     pub const GET_JOBS: u16 = 0x000A;
     pub const GET_PRINTER_ATTRIBUTES: u16 = 0x000B;
@@ -52,6 +53,7 @@ pub fn handle(request: &Message, document: &[u8], service: Service) -> Message {
         operation::SEND_DOCUMENT => send_document(request, document, service),
         operation::GET_JOB_ATTRIBUTES => get_job_attributes(request, service),
         operation::GET_JOBS => get_jobs(request, service),
+        operation::CANCEL_JOB => cancel_job(request, service),
         _ => Err((status::OPERATION_NOT_SUPPORTED, "operation not supported")),
     });
     result.unwrap_or_else(|(code, reason)| error(request.version, request.request_id, code, reason))
@@ -182,6 +184,15 @@ fn send_document(request: &Message, document: &[u8], service: Service) -> Result
     let mut response = response(request.version, request.request_id, status::OK);
     push_job(&mut response, id, service)?;
     Ok(response)
+}
+
+fn cancel_job(request: &Message, service: Service) -> Result<Message, Failure> {
+    let id = job_id(request)?;
+    service.jobs.cancel(id).map_err(|problem| match problem {
+        CancelError::NoSuchJob => (status::NOT_FOUND, "no such job"),
+        CancelError::Finished => (status::NOT_POSSIBLE, "the job is already finished"),
+    })?;
+    Ok(response(request.version, request.request_id, status::OK))
 }
 
 fn get_job_attributes(request: &Message, service: Service) -> Result<Message, Failure> {
@@ -938,6 +949,22 @@ pub mod tests {
         let extra = vec![attribute("job-id", Value::Integer(5))];
         let missing = harness.send(&request(operation::GET_JOB_ATTRIBUTES, extra), b"");
         assert_eq!(missing.code, status::NOT_FOUND);
+    }
+
+    #[test]
+    fn cancel_job_cancels_once() {
+        let harness = Harness::new();
+        harness.send(&request(operation::PRINT_JOB, Vec::new()), b"%PDF-1.7");
+        let cancel = |id| {
+            let extra = vec![attribute("job-id", Value::Integer(id))];
+            harness
+                .send(&request(operation::CANCEL_JOB, extra), b"")
+                .code
+        };
+        assert_eq!(cancel(1), status::OK);
+        assert_eq!(cancel(1), status::NOT_POSSIBLE);
+        assert_eq!(cancel(2), status::NOT_FOUND);
+        assert!(harness.files().is_empty());
     }
 
     #[test]
