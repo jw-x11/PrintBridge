@@ -4,7 +4,7 @@
 **/*.rs.bk
 *.pdb
 
-# Bundled runtime binaries (download separately; see SETUP_AND_PROGRESS.md)
+# Bundled runtime binaries (download separately; see README.md)
 pdfium.dll
 SumatraPDF*.exe
 SumatraPDF-*/
@@ -24,3 +24,6 @@ Desktop.ini
 # Build tools and archives
 /tools/
 *.7z
+
+# Personal setup notes, kept out of the repository
+SETUP_AND_PROGRESS.md
