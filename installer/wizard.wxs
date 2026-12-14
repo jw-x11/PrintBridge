@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The wizard's pages: welcome, printer, account, names, confirm. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <UI Id="SetupWizard">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Dialog Id="PrinterDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44"
+                 TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15"
+                 Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Printer" />
+        <Control Id="Subtitle" Type="Text" X="25" Y="23" Width="280" Height="15"
+                 Transparent="yes" NoPrefix="yes" Text="Choose the printer to share." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+
+        <Control Id="PrinterLabel" Type="Text" X="20" Y="60" Width="330" Height="12"
+                 Text="&amp;Printer (install its driver first if it is not listed):" />
+        <Control Id="Printer" Type="ComboBox" X="20" Y="74" Width="330" Height="18"
+                 Property="PRINTER_NAME" ComboList="yes" />
+        <Control Id="Color" Type="CheckBox" X="20" Y="104" Width="330" Height="17"
+                 Property="OPT_COLOR" CheckBoxValue="1" Text="The printer prints in &amp;color" />
+        <Control Id="Duplex" Type="CheckBox" X="20" Y="124" Width="330" Height="17"
+                 Property="OPT_DUPLEX" CheckBoxValue="1"
+                 Text="The printer prints on &amp;both sides by itself" />
+        <Control Id="DryRun" Type="CheckBox" X="20" Y="154" Width="330" Height="17"
+                 Property="OPT_DRYRUN" CheckBoxValue="1"
+                 Text="&amp;Test mode: save jobs without printing them" />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Back" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17"
+                 Default="yes" Text="&amp;Next" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17"
+                 Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+      </Dialog>
+
+      <Dialog Id="AccountDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44"
+                 TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="220" Height="15"
+                 Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Service and network" />
+        <Control Id="Subtitle" Type="Text" X="25" Y="23" Width="280" Height="15"
+                 Transparent="yes" NoPrefix="yes" Text="The server starts with Windows." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+
+        <Control Id="Why" Type="Text" X="20" Y="50" Width="330" Height="12" NoPrefix="yes"
+                 Text="Windows account to run as:" />
+        <Control Id="Kind" Type="RadioButtonGroup" X="20" Y="63" Width="330" Height="32"
+                 Property="ACCOUNT_KIND">
+          <RadioButtonGroup Property="ACCOUNT_KIND">
+            <RadioButton Value="builtin" X="0" Y="0" Width="330" Height="15"
+                         Text="Built-in &amp;Local Service: no password (USB and local printers)" />
+            <RadioButton Value="user" X="0" Y="16" Width="330" Height="15"
+                         Text="A &amp;user account, for printers shared by another PC" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="UserLabel" Type="Text" X="32" Y="100" Width="318" Height="12"
+                 Text="&amp;User name:" />
+        <Control Id="User" Type="Edit" X="32" Y="112" Width="318" Height="18"
+                 Property="SERVICE_USER">
+          <Condition Action="disable">ACCOUNT_KIND="builtin"</Condition>
+          <Condition Action="enable">ACCOUNT_KIND="user"</Condition>
+        </Control>
+        <Control Id="PasswordLabel" Type="Text" X="32" Y="134" Width="318" Height="12"
+                 Text="&amp;Password (not a Windows PIN):" />
+        <Control Id="Password" Type="Edit" X="32" Y="146" Width="318" Height="18"
+                 Property="SERVICE_PASSWORD" Password="yes">
+          <Condition Action="disable">ACCOUNT_KIND="builtin"</Condition>
+          <Condition Action="enable">ACCOUNT_KIND="user"</Condition>
+        </Control>
+        <Control Id="Firewall" Type="CheckBox" X="20" Y="172" Width="330" Height="17"
+                 Property="OPEN_FIREWALL" CheckBoxValue="1"
+                 Text="Let devices on my network connect (&amp;firewall rules)" />
+        <Control Id="Private" Type="Text" X="32" Y="191" Width="318" Height="24" NoPrefix="yes"
+                 Text="The rules apply only while Windows treats this network as Private." />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Back" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17"
+                 Default="yes" Text="&amp;Next" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17"
+                 Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+      </Dialog>
+
+      <Dialog Id="AccountErrorDlg" Width="260" Height="90" Title="[ProductName] Setup">
+        <Control Id="Message" Type="Text" X="15" Y="12" Width="230" Height="44" NoPrefix="yes"
+                 Text="[ACCOUNT_ERROR]" />
+        <Control Id="OK" Type="PushButton" X="102" Y="65" Width="56" Height="17"
+                 Default="yes" Cancel="yes" Text="OK">
+          <Publish Event="EndDialog" Value="Return">1</Publish>
+        </Control>
+      </Dialog>
+
+      <Dialog Id="NamesDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44"
+                 TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="220" Height="15"
+                 Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Names and port" />
+        <Control Id="Subtitle" Type="Text" X="25" Y="23" Width="280" Height="15"
+                 Transparent="yes" NoPrefix="yes" Text="The defaults suit most people." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+
+        <Control Id="DisplayLabel" Type="Text" X="20" Y="52" Width="330" Height="12"
+                 Text="Printer name &amp;shown on phones (empty: PC Print Server and this PC's name):" />
+        <Control Id="Display" Type="Edit" X="20" Y="65" Width="330" Height="18"
+                 Property="DISPLAY_NAME" />
+        <Control Id="NameLabel" Type="Text" X="20" Y="94" Width="330" Height="12"
+                 Text="&amp;Service name (as listed in Windows Services):" />
+        <Control Id="Name" Type="Edit" X="20" Y="107" Width="330" Height="18"
+                 Property="SERVICE_NAME" />
+        <Control Id="PortLabel" Type="Text" X="20" Y="136" Width="330" Height="12"
+                 Text="&amp;Web page port:" />
+        <Control Id="Port" Type="Edit" X="20" Y="149" Width="70" Height="18"
+                 Property="WEB_PORT" />
+        <Control Id="PortHelp" Type="Text" X="20" Y="174" Width="330" Height="30" NoPrefix="yes"
+                 Text="The upload page is at http://&lt;this PC&gt;:port. Printing from phones does not use it." />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Back" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17"
+                 Default="yes" Text="&amp;Next" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17"
+                 Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+      </Dialog>
+
+      <Dialog Id="NamesErrorDlg" Width="260" Height="90" Title="[ProductName] Setup">
+        <Control Id="Message" Type="Text" X="15" Y="12" Width="230" Height="44" NoPrefix="yes"
+                 Text="[NAMES_ERROR]" />
+        <Control Id="OK" Type="PushButton" X="102" Y="65" Width="56" Height="17"
+                 Default="yes" Cancel="yes" Text="OK">
+          <Publish Event="EndDialog" Value="Return">1</Publish>
+        </Control>
+      </Dialog>
+
+      <!-- Welcome, then printer, account, names and confirmation. -->
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="PrinterDlg">NOT Installed</Publish>
+      <Publish Dialog="PrinterDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg">1</Publish>
+      <Publish Dialog="PrinterDlg" Control="Next" Event="NewDialog" Value="AccountDlg">1</Publish>
+      <Publish Dialog="AccountDlg" Control="Back" Event="NewDialog" Value="PrinterDlg">1</Publish>
+      <Publish Dialog="AccountDlg" Control="Next" Event="DoAction" Value="ValidateAccount" Order="1">1</Publish>
+      <Publish Dialog="AccountDlg" Control="Next" Event="SpawnDialog" Value="AccountErrorDlg" Order="2">ACCOUNT_ERROR</Publish>
+      <Publish Dialog="AccountDlg" Control="Next" Event="NewDialog" Value="NamesDlg" Order="3">NOT ACCOUNT_ERROR</Publish>
+      <Publish Dialog="NamesDlg" Control="Back" Event="NewDialog" Value="AccountDlg">1</Publish>
+      <Publish Dialog="NamesDlg" Control="Next" Event="DoAction" Value="ValidateNames" Order="1">1</Publish>
+      <Publish Dialog="NamesDlg" Control="Next" Event="SpawnDialog" Value="NamesErrorDlg" Order="2">NAMES_ERROR</Publish>
+      <Publish Dialog="NamesDlg" Control="Next" Property="WIXUI_EXITDIALOGOPTIONALTEXT" Value="To try it, open http://localhost:[WEB_PORT] on this PC. Phones on the same Wi-Fi will list PC Print Server." Order="3">NOT NAMES_ERROR</Publish>
+      <Publish Dialog="NamesDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="4">NOT NAMES_ERROR</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="NamesDlg">NOT Installed</Publish>
+
+      <!-- Run again on an installed copy, the only choice is to remove it. -->
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Property="WixUI_InstallMode" Value="Remove" Order="1">1</Publish>
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="Remove" Value="ALL" Order="2">1</Publish>
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="3">1</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg">Installed</Publish>
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999">1</Publish>
+    </UI>
+
+    <UIRef Id="WixUI_Common" />
+  </Fragment>
+</Wix>

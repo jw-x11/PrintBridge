@@ -176,7 +176,10 @@ mod tests {
     #[test]
     #[ignore = "needs multicast on the local network"]
     fn can_be_browsed() {
-        let _advertiser = Advertiser::start(&announcement()).unwrap();
+        // Dots, spaces and other scripts are what a typed name may hold.
+        let mut named = announcement();
+        named.instance = "PC Print Server test 2.0 办公室".into();
+        let _advertiser = Advertiser::start(&named).unwrap();
         let browser = ServiceDaemon::new().unwrap();
         for service_type in SERVICE_TYPES.into_iter().chain(["_ipp._tcp.local."]) {
             let events = browser.browse(service_type).unwrap();
@@ -186,10 +189,10 @@ mod tests {
                     .recv_deadline(deadline)
                     .unwrap_or_else(|_| panic!("{service_type} was not found"));
                 if let ServiceEvent::ServiceResolved(service) = event
-                    && service.fullname.starts_with("PC Print Server test.")
+                    && service.fullname.starts_with("PC Print Server test ")
                 {
                     assert_eq!(service.port, 631);
-                    println!("{service_type}: {:?}", service.addresses);
+                    println!("{service_type}: {}", service.fullname);
                     break;
                 }
             }

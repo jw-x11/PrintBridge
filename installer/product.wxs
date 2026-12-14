@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The setup package. Built by build.ps1 with WiX 3.14. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:util="http://schemas.microsoft.com/wix/UtilExtension"
+     xmlns:fire="http://schemas.microsoft.com/wix/FirewallExtension">
+  <!-- UpgradeCode must never change: it is how a new setup finds the old one. -->
+  <Product Id="*" Name="PC Print Server" Language="1033" Codepage="1252"
+           Version="$(var.Version)" Manufacturer="PC Print Server"
+           UpgradeCode="7B1F0E4C-6A2D-4F7B-9C55-2E8D4A1B9F30">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MediaTemplate EmbedCab="yes" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version is already installed." />
+    <!-- Changing or repairing would need the password again; reinstall instead. -->
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <!-- What the wizard asks. A tick box is ticked when its property has any
+         value. -->
+    <Property Id="PRINTER_NAME" Secure="yes">
+      <RegistrySearch Id="SavedPrinter" Root="HKLM" Key="SOFTWARE\PcPrintServer"
+                      Name="Printer" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="DISPLAY_NAME" Secure="yes">
+      <RegistrySearch Id="SavedDisplayName" Root="HKLM" Key="SOFTWARE\PcPrintServer"
+                      Name="DisplayName" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="SERVICE_USER" Secure="yes">
+      <RegistrySearch Id="SavedUser" Root="HKLM" Key="SOFTWARE\PcPrintServer"
+                      Name="User" Type="raw" Win64="yes" />
+    </Property>
+    <!-- "builtin" runs as Local Service, which has no password; "user" runs
+         as the account typed in. -->
+    <Property Id="ACCOUNT_KIND" Value="builtin" Secure="yes">
+      <RegistrySearch Id="SavedKind" Root="HKLM" Key="SOFTWARE\PcPrintServer"
+                      Name="AccountKind" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="SERVICE_PASSWORD" Hidden="yes" Secure="yes" />
+    <Property Id="SERVICE_ACCOUNT" Value="NT AUTHORITY\LocalService" Secure="yes" />
+    <Property Id="ACCOUNT_USER" Value="LocalService" Secure="yes" />
+    <Property Id="ACCOUNT_DOMAIN" Value="NT AUTHORITY" Secure="yes" />
+    <Property Id="OPT_COLOR" Value="1" Secure="yes" />
+    <Property Id="OPT_DUPLEX" Secure="yes" />
+    <Property Id="OPT_DRYRUN" Secure="yes" />
+    <Property Id="OPEN_FIREWALL" Value="1" Secure="yes" />
+    <Property Id="SERVICE_NAME" Value="PcPrintServer" Secure="yes">
+      <RegistrySearch Id="SavedServiceName" Root="HKLM" Key="SOFTWARE\PcPrintServer"
+                      Name="ServiceName" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="WEB_PORT" Value="8080" Secure="yes">
+      <RegistrySearch Id="SavedWebPort" Root="HKLM" Key="SOFTWARE\PcPrintServer"
+                      Name="WebPort" Type="raw" Win64="yes" />
+    </Property>
+    <!-- The port of the copy being replaced, which WEB_PORT stops being once
+         it is changed on the wizard page. -->
+    <Property Id="SAVED_WEB_PORT">
+      <RegistrySearch Id="InstalledWebPort" Root="HKLM" Key="SOFTWARE\PcPrintServer"
+                      Name="WebPort" Type="raw" Win64="yes" />
+    </Property>
+    <!-- Saved as "v" or "v1", so that an unticked box is remembered too. -->
+    <Property Id="SAVED_COLOR">
+      <RegistrySearch Id="SavedColor" Root="HKLM" Key="SOFTWARE\PcPrintServer"
+                      Name="Color" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="SAVED_DUPLEX">
+      <RegistrySearch Id="SavedDuplex" Root="HKLM" Key="SOFTWARE\PcPrintServer"
+                      Name="Duplex" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="SAVED_DRYRUN">
+      <RegistrySearch Id="SavedDryRun" Root="HKLM" Key="SOFTWARE\PcPrintServer"
+                      Name="DryRun" Type="raw" Win64="yes" />
+    </Property>
+    <SetProperty Action="UntickColor" Id="OPT_COLOR" Value="{}" After="AppSearch"
+                 Sequence="ui">SAVED_COLOR="v"</SetProperty>
+    <SetProperty Action="TickDuplex" Id="OPT_DUPLEX" Value="1" After="AppSearch"
+                 Sequence="ui">SAVED_DUPLEX="v1"</SetProperty>
+    <SetProperty Action="TickDryRun" Id="OPT_DRYRUN" Value="1" After="AppSearch"
+                 Sequence="ui">SAVED_DRYRUN="v1"</SetProperty>
+    <SetProperty Action="SuggestUser" Id="SERVICE_USER" Value=".\[LogonUser]"
+                 After="AppSearch" Sequence="ui">NOT SERVICE_USER</SetProperty>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="PcPrintServer" />
+      </Directory>
+      <!-- Log and received files, which the service writes. The settings are
+           beside the program, where the service can only read them. -->
+      <Directory Id="CommonAppDataFolder">
+        <Directory Id="DATAFOLDER" Name="PcPrintServer" />
+      </Directory>
+    </Directory>
+
+    <Feature Id="Main" Title="PC Print Server" Level="1">
+      <ComponentRef Id="Server" />
+      <ComponentRef Id="Sumatra" />
+      <ComponentRef Id="Data" />
+      <ComponentRef Id="LogonRight" />
+      <ComponentRef Id="Remembered" />
+      <ComponentRef Id="Firewall" />
+    </Feature>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="Server" Guid="2C9B7A52-1D0F-4E4A-8E7D-5B6A0C3F1D21" Win64="yes">
+        <File Id="ServerExe" Source="$(var.ServerExe)" Name="pc_print_server.exe"
+              KeyPath="yes" />
+        <ServiceInstall Id="Service" Name="[SERVICE_NAME]" DisplayName="[SERVICE_NAME]"
+                        Description="Lets phones and computers on this network print."
+                        Type="ownProcess" Start="auto" ErrorControl="normal" Vital="yes"
+                        Account="[SERVICE_ACCOUNT]" Password="[SERVICE_PASSWORD]"
+                        Arguments="service --config &quot;[INSTALLFOLDER]config.toml&quot;" />
+        <ServiceControl Id="ServiceControl" Name="[SERVICE_NAME]" Start="install"
+                        Stop="both" Remove="uninstall" Wait="yes" />
+      </Component>
+      <Component Id="Sumatra" Guid="9E1D3C68-4B7A-4C19-A0F2-6D85B2E47C10" Win64="yes">
+        <File Id="SumatraExe" Source="$(var.SumatraExe)" Name="SumatraPDF.exe"
+              KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="DATAFOLDER">
+      <!-- Permanent: uninstalling leaves any unprinted files, unless asked to
+           delete them. -->
+      <Component Id="Data" Guid="4F60A8B3-7E21-4D95-B3C4-19A7E5D02F86" Win64="yes"
+                 KeyPath="yes" Permanent="yes">
+        <CreateFolder>
+          <util:PermissionEx User="[ACCOUNT_USER]" Domain="[ACCOUNT_DOMAIN]"
+                             GenericAll="yes" />
+        </CreateFolder>
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <!-- Gives the chosen account the "Log on as a service" right. -->
+      <Component Id="LogonRight" Guid="B8D2F147-3A9C-4E60-9D1B-C74F85A36E02"
+                 Win64="yes" KeyPath="yes">
+        <!-- Local Service has the right already. -->
+        <Condition>ACCOUNT_KIND="user"</Condition>
+        <util:User Id="ServiceUser" Name="[ACCOUNT_USER]" Domain="[ACCOUNT_DOMAIN]"
+                   CreateUser="no" UpdateIfExists="yes" LogonAsService="yes"
+                   RemoveOnUninstall="no" />
+      </Component>
+      <Component Id="Remembered" Guid="61A4D9E7-C2B5-4838-8F0A-3E97B1D5C64A"
+                 Win64="yes">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\PcPrintServer">
+          <RegistryValue Name="Printer" Type="string" Value="[PRINTER_NAME]" KeyPath="yes" />
+          <RegistryValue Name="User" Type="string" Value="[SERVICE_USER]" />
+          <RegistryValue Name="DisplayName" Type="string" Value="[DISPLAY_NAME]" />
+          <RegistryValue Name="ServiceName" Type="string" Value="[SERVICE_NAME]" />
+          <RegistryValue Name="WebPort" Type="string" Value="[WEB_PORT]" />
+          <RegistryValue Name="AccountKind" Type="string" Value="[ACCOUNT_KIND]" />
+          <RegistryValue Name="Color" Type="string" Value="v[OPT_COLOR]" />
+          <RegistryValue Name="Duplex" Type="string" Value="v[OPT_DUPLEX]" />
+          <RegistryValue Name="DryRun" Type="string" Value="v[OPT_DRYRUN]" />
+        </RegistryKey>
+      </Component>
+      <Component Id="Firewall" Guid="D35E82C4-0F16-4B7D-A2E9-8C41F6B07A53"
+                 Win64="yes" KeyPath="yes">
+        <Condition>OPEN_FIREWALL</Condition>
+        <fire:FirewallException Id="FirewallIpp" Name="PC Print Server (printing)"
+                                Port="631" Protocol="tcp" Scope="localSubnet"
+                                Profile="private" />
+        <fire:FirewallException Id="FirewallWeb" Name="PC Print Server (web page)"
+                                Port="[WEB_PORT]" Protocol="tcp" Scope="localSubnet"
+                                Profile="private" />
+        <fire:FirewallException Id="FirewallMdns" Name="PC Print Server (discovery)"
+                                Port="5353" Protocol="udp" Scope="localSubnet"
+                                Profile="private" />
+      </Component>
+    </DirectoryRef>
+
+    <!-- Helpers in actions\ (Rust). -->
+    <Binary Id="Actions" SourceFile="$(var.ActionsDll)" />
+    <CustomAction Id="FillPrinters" BinaryKey="Actions" DllEntry="FillPrinters" />
+    <CustomAction Id="ValidateAccount" BinaryKey="Actions" DllEntry="ValidateAccount" />
+    <CustomAction Id="ValidateNames" BinaryKey="Actions" DllEntry="ValidateNames" />
+
+    <!-- Writes config.toml from the answers, before the service starts. -->
+    <SetProperty Id="WriteConfig" Before="WriteConfig" Sequence="execute"
+                 Value="&quot;[INSTALLFOLDER]pc_print_server.exe&quot; configure --config &quot;[INSTALLFOLDER]config.toml&quot; --printer &quot;[PRINTER_NAME]&quot; --color &quot;[OPT_COLOR]&quot; --duplex &quot;[OPT_DUPLEX]&quot; --dry-run &quot;[OPT_DRYRUN]&quot; --display-name &quot;[DISPLAY_NAME]&quot; --service-name &quot;[SERVICE_NAME]&quot; --web-port &quot;[WEB_PORT]&quot; --data-dir &quot;[DATAFOLDER].&quot;" />
+    <CustomAction Id="WriteConfig" BinaryKey="WixCA" DllEntry="WixQuietExec64"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- Uninstalling (not upgrading) asks whether the data goes too. It is
+         deleted by the program itself, after the service has stopped and
+         before the program is removed. REMOVE_DATA=1 answers in advance. -->
+    <Property Id="REMOVE_DATA" Secure="yes" />
+    <CustomAction Id="AskRemoveData" BinaryKey="Actions" DllEntry="AskRemoveData" />
+    <SetProperty Id="RemoveData" Before="RemoveData" Sequence="execute"
+                 Value="&quot;[INSTALLFOLDER]pc_print_server.exe&quot; remove-data --config &quot;[INSTALLFOLDER]config.toml&quot; --data-dir &quot;[DATAFOLDER].&quot;" />
+    <CustomAction Id="RemoveData" BinaryKey="WixCA" DllEntry="WixQuietExec64"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="WriteConfig" After="InstallFiles">NOT REMOVE="ALL"</Custom>
+      <Custom Action="AskRemoveData" Before="InstallInitialize">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="RemoveData" After="DeleteServices">REMOVE_DATA="1" AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+    <InstallUISequence>
+      <Custom Action="FillPrinters" After="CostFinalize">NOT Installed</Custom>
+    </InstallUISequence>
+
+    <EnsureTable Id="ComboBox" />
+    <UIRef Id="SetupWizard" />
+  </Product>
+</Wix>

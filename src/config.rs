@@ -14,6 +14,9 @@ const FILE_NAMES: [&str; 2] = ["config.local.toml", "config.toml"];
 pub struct Config {
     /// Windows printer to print to. Empty means the Windows default printer.
     pub printer_name: String,
+    /// Name phones and computers show for this printer. Empty means
+    /// `PC Print Server (<name of the PC>)`.
+    pub display_name: String,
     /// TCP port for the IPP server (AirPrint / Mopria).
     pub ipp_port: u16,
     /// TCP port for the web upload page.
@@ -25,6 +28,8 @@ pub struct Config {
     /// Folder for received documents. A relative path is relative to the config
     /// file.
     pub spool_dir: PathBuf,
+    /// Folder for the log file. Empty means the folder of the config file.
+    pub log_dir: PathBuf,
     /// Save documents without printing them.
     pub dry_run: bool,
     /// Whether the printer can print in color.
@@ -37,11 +42,13 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             printer_name: String::new(),
+            display_name: String::new(),
             ipp_port: 631,
             web_port: 8080,
             service_name: "PcPrintServer".into(),
             sumatra_path: "SumatraPDF-3.6.1-64/SumatraPDF-3.6.1-64.exe".into(),
             spool_dir: "spool".into(),
+            log_dir: PathBuf::new(),
             dry_run: false,
             color: true,
             duplex: false,
@@ -64,15 +71,22 @@ impl Config {
         // `join` keeps a path unchanged when it is already absolute.
         config.sumatra_path = dir.join(&config.sumatra_path);
         config.spool_dir = dir.join(&config.spool_dir);
+        if !config.log_dir.as_os_str().is_empty() {
+            config.log_dir = dir.join(&config.log_dir);
+        }
         Ok(config)
     }
 
-    fn validate(&self) -> Result<()> {
+    pub fn validate(&self) -> Result<()> {
         if self.ipp_port == 0 || self.web_port == 0 {
             bail!("ports must be between 1 and 65535");
         }
         if self.ipp_port == self.web_port {
             bail!("ipp_port and web_port must be different");
+        }
+        // The limit is what network discovery allows for a name.
+        if self.display_name.len() > 63 || self.display_name.chars().any(char::is_control) {
+            bail!("display_name must be at most 63 bytes of ordinary text");
         }
         if self.service_name.trim().is_empty() || self.service_name.contains(['/', '\\']) {
             bail!("service_name must not be empty or contain slashes");
@@ -126,6 +140,8 @@ mod tests {
             "web_port = 631",
             "ipp_port = 70000",
             "service_name = \" \"",
+            "display_name = \"a\\nb\"",
+            "display_name = \"0123456789012345678901234567890123456789012345678901234567890123\"",
             "service_name = 'a\\b'",
             "printer = \"typo\"",
         ] {

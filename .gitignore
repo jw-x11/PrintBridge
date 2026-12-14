@@ -1,5 +1,6 @@
 # Rust build output
 /target/
+/installer/actions/target/
 **/*.rs.bk
 *.pdb
 
@@ -19,3 +20,7 @@ config.local.toml
 .idea/
 Thumbs.db
 Desktop.ini
+
+# Build tools and archives
+/tools/
+*.7z

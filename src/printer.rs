@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::ipp::{Attribute, Group, Value, value_tag};
 use crate::jobs::INCOMING_TIMEOUT;
 
-/// Name shown to clients.
+/// Name of the printer unless the config gives another.
 const NAME: &str = "PC Print Server";
 
 /// Formats the server accepts. `application/octet-stream` asks the server to
@@ -63,6 +63,8 @@ pub type Activity = (bool, i32);
 
 /// The facts about this printer that are only known when the server runs.
 pub struct Printer {
+    /// Name shown to clients.
+    pub name: String,
     pub uuid: Uuid,
     pub started: Instant,
     pub color: bool,
@@ -75,6 +77,7 @@ impl Printer {
         Self {
             uuid: Uuid::new_v5(&Uuid::NAMESPACE_DNS, identity.as_bytes()),
             started: Instant::now(),
+            name: NAME.into(),
             color: true,
             duplex: false,
         }
@@ -170,8 +173,8 @@ impl Printer {
             one("printer-uri-supported", Uri(uri.into())),
             one("uri-security-supported", Keyword("none".into())),
             one("uri-authentication-supported", Keyword("none".into())),
-            one("printer-name", Name(NAME.into())),
-            one("printer-info", Text(NAME.into())),
+            one("printer-name", Name(self.name.clone())),
+            one("printer-info", Text(self.name.clone())),
             one("printer-location", Text(String::new())),
             one("printer-make-and-model", Text(NAME.into())),
             one("printer-uuid", Uri(format!("urn:uuid:{}", self.uuid))),

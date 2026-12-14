@@ -5,6 +5,10 @@
 # Leave empty to use the Windows default printer.
 printer_name = ""
 
+# Name shown in the print dialog on phones and computers. Leave empty for
+# "PC Print Server (<name of this PC>)".
+display_name = ""
+
 # What the printer can do. Print dialogs offer only what is allowed here.
 color = true
 duplex = false

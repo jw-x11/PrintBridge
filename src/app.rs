@@ -17,7 +17,9 @@ use crate::server::{self, Server};
 use crate::spool::Spool;
 use crate::web;
 
-const USAGE: &str = "usage: pc_print_server [run | install | uninstall] [--config <file>]";
+const USAGE: &str = "usage: pc_print_server [run | install | uninstall] [--config <file>]\n\
+       pc_print_server configure --config <file> [--printer <name>] [--color 0|1] [--duplex 0|1] [--dry-run 0|1] [--display-name <name>] [--service-name <name>] [--web-port <port>] [--data-dir <folder>]\n\
+       pc_print_server remove-data --config <file> --data-dir <folder>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -66,23 +68,28 @@ pub fn parse_arguments(
     Ok((command, config))
 }
 
-/// Loads the file named by `--config`; otherwise the first config file found
-/// next to the exe, then in the current folder. Also returns its full path.
+/// The full path of the file named by `--config`; otherwise of the first config
+/// file found next to the exe, in the current folder, or where setup puts it.
+pub fn config_path(chosen: Option<PathBuf>) -> Result<PathBuf> {
+    if let Some(path) = chosen {
+        return Ok(std::path::absolute(path)?);
+    }
+    // The exe folder comes first because a service starts in System32.
+    let mut dirs = Vec::new();
+    if let Some(dir) = env::current_exe()?.parent() {
+        dirs.push(dir.to_path_buf());
+    }
+    dirs.push(env::current_dir()?);
+    if let Some(data) = env::var_os("ProgramData") {
+        dirs.push(PathBuf::from(data).join("PcPrintServer"));
+    }
+    config::find(&dirs).context("no config.toml found next to the exe or in the current folder")
+}
+
+/// Finds the config file as [`config_path`] does, and loads it.
 pub fn load_config() -> Result<(PathBuf, Config)> {
     let (_, chosen) = parse_arguments(env::args_os().skip(1))?;
-    let path = match chosen {
-        Some(path) => std::path::absolute(path)?,
-        None => {
-            // The exe folder comes first because a service starts in System32.
-            let mut dirs = Vec::new();
-            if let Some(dir) = env::current_exe()?.parent() {
-                dirs.push(dir.to_path_buf());
-            }
-            dirs.push(env::current_dir()?);
-            config::find(&dirs)
-                .context("no config.toml found next to the exe or in the current folder")?
-        }
-    };
+    let path = config_path(chosen)?;
     let config = Config::load(&path)?;
     Ok((path, config))
 }
@@ -110,6 +117,9 @@ pub async fn serve(
     let mut printer = Printer::new(&format!("{}.{host}", config.service_name));
     printer.color = config.color;
     printer.duplex = config.duplex;
+    if !config.display_name.is_empty() {
+        printer.name.clone_from(&config.display_name);
+    }
     let backend = if config.dry_run {
         info!("dry run: documents are saved, not printed");
         Backend::Save
@@ -138,7 +148,11 @@ pub async fn serve(
     // Phones cannot find the printer without this, but it can still be used by
     // address, so failing here does not stop the server.
     let _advertiser = Advertiser::start(&Announcement {
-        instance: format!("PC Print Server ({host})"),
+        instance: if config.display_name.is_empty() {
+            format!("PC Print Server ({host})")
+        } else {
+            config.display_name.clone()
+        },
         computer: host,
         port: config.ipp_port,
         web_port: config.web_port,
