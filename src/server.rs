@@ -62,9 +62,10 @@ async fn ipp_request(
     // IPP reports its own errors inside a successful HTTP response.
     let response = match ipp::parse(&body) {
         Ok((request, document)) => {
-            println!(
+            tracing::debug!(
                 "IPP operation {:#06x}, request {}",
-                request.code, request.request_id
+                request.code,
+                request.request_id
             );
             // Answer with the address the client used to reach us.
             let host = headers
@@ -83,7 +84,7 @@ async fn ipp_request(
             })
         }
         Err(problem) => {
-            eprintln!("bad IPP request: {problem:#}");
+            tracing::warn!("bad IPP request: {problem:#}");
             // The request id is in bytes 4 to 7, if the request got that far.
             let request_id = body
                 .get(4..8)
@@ -96,7 +97,7 @@ async fn ipp_request(
     match ipp::encode(&response) {
         Ok(bytes) => ([(header::CONTENT_TYPE, CONTENT_TYPE)], bytes).into_response(),
         Err(problem) => {
-            eprintln!("cannot encode IPP response: {problem:#}");
+            tracing::error!("cannot encode IPP response: {problem:#}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }

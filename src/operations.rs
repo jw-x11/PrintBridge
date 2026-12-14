@@ -349,7 +349,7 @@ fn add_failure(problem: AddError) -> Failure {
         ),
         AddError::Finished => (status::NOT_POSSIBLE, "the job is already finished"),
         AddError::Save(problem) => {
-            eprintln!("{problem:#}");
+            tracing::error!("{problem:#}");
             (status::INTERNAL_ERROR, "cannot save the document")
         }
     }

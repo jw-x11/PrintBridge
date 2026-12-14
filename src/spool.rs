@@ -51,7 +51,7 @@ impl Spool {
                 let _ = fs::remove_file(&partial);
             })
             .with_context(|| format!("cannot save {}", path.display()))?;
-        println!("Saved job {id}: {}", path.display());
+        tracing::info!("saved job {id}: {}", path.display());
         Ok(path)
     }
 }

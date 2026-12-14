@@ -116,7 +116,7 @@ async fn upload(State(jobs): State<Arc<Jobs>>, mut form: Multipart) -> Result<St
     tokio::task::block_in_place(|| {
         let id = jobs.create(name, "web upload".into(), ticket);
         jobs.add_document(id, &data, extension).map_err(|problem| {
-            eprintln!("cannot save upload: {problem:?}");
+            tracing::error!("cannot save upload: {problem:?}");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not save the file.",

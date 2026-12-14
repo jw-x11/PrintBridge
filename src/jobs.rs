@@ -318,16 +318,16 @@ impl Jobs {
             Some(Ok(())) if job.state == State::Processing => {
                 job.state = State::Completed;
                 job.completed = Some(now);
-                println!("Job {id} completed");
+                tracing::info!("job {id} completed");
             }
             Some(Err(problem)) if job.state == State::Processing => {
                 job.state = State::Aborted;
                 job.completed = Some(now);
                 // The document is kept so that the failure can be looked into.
-                eprintln!("job {id} failed: {problem:#}");
+                tracing::error!("job {id} failed: {problem:#}");
                 return;
             }
-            _ => println!("Job {id} canceled"),
+            _ => tracing::info!("job {id} canceled"),
         }
         let remove = job.state == State::Canceled || !self.keep_documents;
         if remove && let Some(path) = job.document.take() {

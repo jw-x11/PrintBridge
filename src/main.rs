@@ -2,6 +2,7 @@ mod backend;
 mod config;
 mod ipp;
 mod jobs;
+mod logging;
 mod mdns;
 mod operations;
 mod printer;
@@ -15,6 +16,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use tokio::sync::watch;
+use tracing::{error, info, warn};
 
 use crate::backend::Backend;
 use crate::config::Config;
@@ -26,6 +28,12 @@ use crate::spool::Spool;
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let exe = env::current_exe()?;
+    logging::start(exe.parent().context("the exe has no folder")?);
+    run().await.inspect_err(|problem| error!("{problem:#}"))
+}
+
+async fn run() -> Result<()> {
     let path = config_path()?;
     let config = Config::load(&path)?;
 
@@ -34,16 +42,15 @@ async fn main() -> Result<()> {
     } else {
         &config.printer_name
     };
-    println!("Config file:  {}", path.display());
-    println!("Printer:      {printer}");
-    println!("IPP port:     {}", config.ipp_port);
-    println!("Web port:     {}", config.web_port);
-    println!("Service name: {}", config.service_name);
-    println!("SumatraPDF:   {}", config.sumatra_path.display());
-    if !config.sumatra_path.is_file() {
-        eprintln!("warning: SumatraPDF was not found at that path; printing will not work");
+    info!("config file: {}", path.display());
+    info!("printer: {printer}");
+    info!("spool folder: {}", config.spool_dir.display());
+    if !config.dry_run && !config.sumatra_path.is_file() {
+        warn!(
+            "SumatraPDF was not found at {}; printing will not work",
+            config.sumatra_path.display()
+        );
     }
-    println!("Spool folder: {}", config.spool_dir.display());
     let spool = Spool::open(&config.spool_dir)?;
     // The PC's name keeps two servers on one network from sharing a UUID.
     let host = env::var("COMPUTERNAME").unwrap_or_default();
@@ -51,7 +58,7 @@ async fn main() -> Result<()> {
     printer.color = config.color;
     printer.duplex = config.duplex;
     let backend = if config.dry_run {
-        println!("Dry run: documents are saved, not printed");
+        info!("dry run: documents are saved, not printed");
         Backend::Save
     } else {
         Backend::Sumatra {
@@ -73,19 +80,19 @@ async fn main() -> Result<()> {
         color: config.color,
         duplex: config.duplex,
     })
-    .inspect_err(|problem| eprintln!("warning: not announced on the network: {problem:#}"))
+    .inspect_err(|problem| warn!("not announced on the network: {problem:#}"))
     .ok();
     // Both ports are claimed before serving, so a clash is reported at once.
     let ipp_listener = server::listen(config.ipp_port).await?;
     let web_listener = server::listen(config.web_port).await?;
-    println!("IPP server listening on port {}", config.ipp_port);
-    println!("Upload page on http://localhost:{}/", config.web_port);
+    info!("IPP server listening on port {}", config.ipp_port);
+    info!("upload page on http://localhost:{}/", config.web_port);
 
     // Tells both servers to finish.
     let (stop, stopping) = watch::channel(false);
     tokio::spawn(async move {
         let _ = tokio::signal::ctrl_c().await;
-        println!("Stopping");
+        info!("stopping");
         let _ = stop.send(true);
     });
     let stopped = |mut stopping: watch::Receiver<bool>| async move {
