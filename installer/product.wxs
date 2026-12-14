@@ -86,7 +86,10 @@
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
-        <Directory Id="INSTALLFOLDER" Name="PrintBridge" />
+        <Directory Id="INSTALLFOLDER" Name="PrintBridge">
+          <!-- SumatraPDF's licenses must travel with it. -->
+          <Directory Id="SUMATRALICENSE" Name="SumatraPDF-license" />
+        </Directory>
       </Directory>
       <!-- Log and received files, which the service writes. The settings are
            beside the program, where the service can only read them. -->
@@ -98,6 +101,7 @@
     <Feature Id="Main" Title="PrintBridge" Level="1">
       <ComponentRef Id="Server" />
       <ComponentRef Id="Sumatra" />
+      <ComponentRef Id="SumatraLicense" />
       <ComponentRef Id="Data" />
       <ComponentRef Id="LogonRight" />
       <ComponentRef Id="Remembered" />
@@ -119,6 +123,19 @@
       <Component Id="Sumatra" Guid="7AB09C86-7071-4780-B760-2839083BC284" Win64="yes">
         <File Id="SumatraExe" Source="$(var.SumatraExe)" Name="SumatraPDF.exe"
               KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="SUMATRALICENSE">
+      <Component Id="SumatraLicense" Guid="A3E7C1D4-5B28-4F96-8E0A-72D4B9C6F315" Win64="yes">
+        <File Id="SumatraNotice" Source="$(sys.SOURCEFILEDIR)sumatrapdf\NOTICE.txt"
+              Name="NOTICE.txt" KeyPath="yes" />
+        <File Id="SumatraCopying" Source="$(sys.SOURCEFILEDIR)sumatrapdf\COPYING"
+              Name="COPYING.txt" />
+        <File Id="SumatraCopyingBsd" Source="$(sys.SOURCEFILEDIR)sumatrapdf\COPYING.BSD"
+              Name="COPYING.BSD.txt" />
+        <File Id="SumatraAuthors" Source="$(sys.SOURCEFILEDIR)sumatrapdf\AUTHORS"
+              Name="AUTHORS.txt" />
       </Component>
     </DirectoryRef>
 

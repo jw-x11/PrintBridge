@@ -1,0 +1,12 @@
+This package includes SumatraPDF 3.6.1, unmodified, by the SumatraPDF project
+(https://www.sumatrapdfreader.org).
+
+SumatraPDF is licensed under the GNU General Public License, version 3, with
+parts under other licenses. See COPYING.txt, COPYING.BSD.txt and AUTHORS.txt in
+this folder.
+
+Source code for this version:
+https://github.com/sumatrapdfreader/sumatrapdf/tree/3.6.1rel
+
+PrintBridge itself is a separate program under the MIT License. It runs
+SumatraPDF to print documents.

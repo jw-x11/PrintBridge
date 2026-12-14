@@ -16,6 +16,11 @@ function Invoke-Tool([string]$Program, [string[]]$Arguments) {
 
 $sumatra = Get-ChildItem (Join-Path $root 'SumatraPDF-*\SumatraPDF*.exe') | Select-Object -First 1
 if (-not $sumatra) { throw 'SumatraPDF was not found in the project folder.' }
+# The notice and licence files installed with it name one version.
+$bundled = $sumatra.VersionInfo.ProductVersion
+if (-not (Select-String -Path "$PSScriptRoot\sumatrapdf\NOTICE.txt" -SimpleMatch "SumatraPDF $bundled," -Quiet)) {
+    throw "installer\sumatrapdf is not for SumatraPDF $bundled. Update its notice and license files."
+}
 if (-not (Test-Path "$wix\candle.exe")) { throw "WiX was not found in $wix." }
 
 Invoke-Tool cargo @('build', '--release', '--manifest-path', "$root\Cargo.toml")
